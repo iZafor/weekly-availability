@@ -1791,6 +1791,10 @@ kbd {
     gap: 8px;
   }
 
+  body.hide-edit-btn .action-group {
+    grid-template-columns: 1fr auto;
+  }
+
   .action-group .btn {
     min-height: 40px;
     padding: 8px 10px;

@@ -49,7 +49,7 @@
               </svg>
             </button>
 
-            <button type="button" id="editModeBtn" class="btn btn-primary" title="Toggle edit mode (E)">
+            <button type="button" id="editModeBtn" class="btn btn-primary" title="Toggle edit mode (E)" hidden>
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 20h9"></path>
                 <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
@@ -130,7 +130,7 @@
         <span id="updatedAtDisplay" class="meta-text">Updated recently</span>
       </div>
       <div class="footer-right">
-        <span class="meta-hint">Press <kbd>E</kbd> to edit · <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme</span>
+        <span id="footerHint" class="meta-hint">Press <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme</span>
       </div>
     </footer>
   </div>

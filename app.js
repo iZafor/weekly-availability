@@ -96,6 +96,21 @@ const DEFAULT_DATA = {
   updatedAt: new Date().toISOString()
 };
 
+function isLocalEnvironment() {
+  const { protocol, hostname } = window.location;
+  if (protocol === "file:") return true;
+  const host = (hostname || "").toLowerCase();
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === "[::1]" ||
+    host.endsWith(".local")
+  );
+}
+
+const CAN_EDIT = isLocalEnvironment();
+
 const state = {
   publishedData: null,
   data: null,
@@ -136,6 +151,7 @@ const dom = {
   dayFocusView: document.getElementById("dayFocusView"),
   clockDisplay: document.getElementById("clockDisplay"),
   updatedAtDisplay: document.getElementById("updatedAtDisplay"),
+  footerHint: document.getElementById("footerHint"),
   drawerBackdrop: document.getElementById("drawerBackdrop"),
   colorGuideDrawer: document.getElementById("colorGuideDrawer"),
   drawerSubtitle: document.getElementById("drawerSubtitle"),
@@ -282,6 +298,7 @@ function getCellStatusId(dayKey, slotId) {
 }
 
 function setCellStatus(dayKey, slotId, statusId) {
+  if (!CAN_EDIT) return;
   if (!state.data.grid) state.data.grid = {};
   if (!state.data.grid[dayKey]) state.data.grid[dayKey] = {};
   if (statusId) {
@@ -297,6 +314,7 @@ function getCellNote(dayKey, slotId) {
 }
 
 function setCellNote(dayKey, slotId, note) {
+  if (!CAN_EDIT) return;
   if (!state.data.notes) state.data.notes = {};
   const key = `${dayKey}:${slotId}`;
   const trimmed = note.trim();
@@ -377,6 +395,7 @@ function normalizeData(raw) {
 }
 
 function markDraftDirty() {
+  if (!CAN_EDIT) return;
   state.data.updatedAt = new Date().toISOString();
   state.hasDraft = true;
   try {
@@ -457,12 +476,19 @@ function renderHeader() {
     .map((s) => `<span style="background:${sanitizeColor(s.color)}"></span>`)
     .join("");
 
-  // Edit button visibility
-  const hideBtn = Boolean(state.data.settings?.hideEditButton) && !state.editMode;
+  // Edit button visibility (strictly disabled on hosted/GitHub Pages)
+  const hideBtn = !CAN_EDIT || (Boolean(state.data.settings?.hideEditButton) && !state.editMode);
   dom.editModeBtn.hidden = hideBtn;
   dom.editModeLabel.textContent = state.editMode ? "Done Editing" : "Update";
-  dom.editToolbar.hidden = !state.editMode;
-  document.body.classList.toggle("is-editing", state.editMode);
+  dom.editToolbar.hidden = !CAN_EDIT || !state.editMode;
+  document.body.classList.toggle("is-editing", CAN_EDIT && state.editMode);
+  document.body.classList.toggle("hide-edit-btn", hideBtn);
+
+  if (dom.footerHint) {
+    dom.footerHint.innerHTML = CAN_EDIT
+      ? "Press <kbd>E</kbd> to edit · <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme"
+      : "Press <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme";
+  }
 
   // Updated timestamp
   if (state.data.updatedAt) {
@@ -1024,6 +1050,7 @@ function closeCellPopover() {
 /* ---------- Modal (Publish, Export/Import, Settings) ---------- */
 
 function openModal(initialTab = "github") {
+  if (!CAN_EDIT) return;
   closeCellPopover();
   dom.modalBackdrop.hidden = false;
   dom.appModal.hidden = false;
@@ -1192,6 +1219,10 @@ function showGhStatus(text, type) {
 /* ---------- Edit Mode & Interactions ---------- */
 
 function setEditMode(enabled) {
+  if (!CAN_EDIT) {
+    state.editMode = false;
+    return;
+  }
   state.editMode = enabled;
   closeCellPopover();
   if (enabled) {
@@ -1571,7 +1602,7 @@ function bindEvents() {
     if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
 
     const lower = e.key.toLowerCase();
-    if (lower === "e") {
+    if (lower === "e" && CAN_EDIT) {
       e.preventDefault();
       setEditMode(!state.editMode);
     } else if (lower === "g") {
@@ -1618,24 +1649,29 @@ async function init() {
 
   state.publishedData = normalizeData(loaded);
 
-  // Restore local draft if present
-  try {
-    const savedDraft = localStorage.getItem(STORAGE_KEYS.DRAFT);
-    if (savedDraft) {
-      state.data = normalizeData(JSON.parse(savedDraft));
-      state.hasDraft = true;
-    } else {
+  // Restore local draft & edit URL param only when running locally
+  if (CAN_EDIT) {
+    try {
+      const savedDraft = localStorage.getItem(STORAGE_KEYS.DRAFT);
+      if (savedDraft) {
+        state.data = normalizeData(JSON.parse(savedDraft));
+        state.hasDraft = true;
+      } else {
+        state.data = deepClone(state.publishedData);
+      }
+    } catch {
       state.data = deepClone(state.publishedData);
     }
-  } catch {
-    state.data = deepClone(state.publishedData);
-  }
 
-  // Open edit mode automatically if ?edit=1 is in URL
-  const params = new URLSearchParams(window.location.search);
-  if (params.get("edit") === "1") {
-    state.editMode = true;
-    state.activeBrushId = state.data.statuses[0]?.id || null;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("edit") === "1") {
+      state.editMode = true;
+      state.activeBrushId = state.data.statuses[0]?.id || null;
+    }
+  } else {
+    state.data = deepClone(state.publishedData);
+    state.hasDraft = false;
+    state.editMode = false;
   }
 
   bindEvents();

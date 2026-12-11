@@ -30,28 +30,24 @@ A lightweight, zero-build static web app showing your current week's availabilit
 3. Under **Build and deployment → Source**, select **GitHub Actions**.
 4. Push to `main` (or trigger the included workflow `.github/workflows/pages.yml`). Your site goes live automatically — no build step required.
 
-## Three Easy Ways to Update Your Status
+## Updating Your Status (Local-Only Editing)
 
-### Option 1: Publish Directly from the Web App (Recommended)
-1. Open your live GitHub Pages site and click **Update** (or press `E` / append `?edit=1`).
-2. Click or drag to paint cells, customize colors/meanings in **Color Guide**, and add optional cell notes.
-3. Click **Save & Publish → Push to GitHub**.
-4. Enter `owner/repo`, branch (`main`), and a **Fine-grained GitHub Personal Access Token** scoped only to that repository with **Contents: Read and write** permission.
-5. Click **Commit & Publish Live**. The app updates `schedule.json` via the GitHub API and GitHub Pages redeploys automatically in ~30 seconds.
-
-### Option 2: Download & Replace `schedule.json`
-1. Edit visually inside the app, then click **Save & Publish → Export / Import JSON → Download schedule.json**.
-2. Commit the downloaded `schedule.json` to your repository.
-
-### Option 3: Edit `schedule.json` Directly on GitHub
-Open `schedule.json` on GitHub.com, click the pencil icon, adjust the `grid`, `statuses`, or `notes` entries, and commit directly to `main`.
-
-> **Tip for a clean visitor-only UI:** In **Settings**, check *"Hide the 'Update' button for visitors"*. Visitors will see a clean read-only board, while you can still edit anytime by pressing `E` or visiting `https://your-site/?edit=1`.
-
-## Local Preview
+Editing and publishing tools are **automatically disabled on GitHub Pages** (and any public domain) so the hosted site stays strictly read-only for visitors. Run the app locally to update your schedule:
 
 ```bash
 python3 -m http.server 8000
 ```
 
-Then open `http://localhost:8000`.
+Open `http://localhost:8000`, click **Update** (or press `E`), paint cells, customize colors/meanings in **Color Guide**, and publish using any of these options:
+
+### Option 1: Push Directly to GitHub from the Local App
+1. Click **Save & Publish → Push to GitHub**.
+2. Enter `owner/repo`, branch (`main`), and a **Fine-grained GitHub Personal Access Token** scoped only to that repository with **Contents: Read and write** permission.
+3. Click **Commit & Publish Live** — the app commits `schedule.json` via the GitHub API and GitHub Pages redeploys automatically in ~30 seconds.
+
+### Option 2: Download `schedule.json` & Push via Git
+1. Click **Save & Publish → Export / Import JSON → Download schedule.json**.
+2. Replace `schedule.json` in your local repo, commit, and `git push`.
+
+### Option 3: Edit `schedule.json` Directly
+Edit `schedule.json` locally (or on GitHub.com) and push to `main`.
