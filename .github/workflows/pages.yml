@@ -3,6 +3,10 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "desktop/**"
+      - "serve.py"
+      - "README.md"
   workflow_dispatch:
 
 permissions:
@@ -23,12 +27,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Stage static web files
+        run: |
+          mkdir -p _site
+          cp index.html styles.css app.js schedule.json favicon.svg .nojekyll _site/
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

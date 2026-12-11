@@ -96,7 +96,23 @@ const DEFAULT_DATA = {
   updatedAt: new Date().toISOString()
 };
 
-function isLocalEnvironment() {
+function isTauriDesktop() {
+  const { protocol, hostname, search } = window.location;
+  if (
+    Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) ||
+    protocol === "tauri:" ||
+    (hostname || "").toLowerCase() === "tauri.localhost"
+  ) {
+    return true;
+  }
+  // Allow previewing desktop UX locally via ?desktop=1 (never on public hosted sites)
+  if (isLocalHostOnly() && new URLSearchParams(search).get("desktop") === "1") {
+    return true;
+  }
+  return false;
+}
+
+function isLocalHostOnly() {
   const { protocol, hostname } = window.location;
   if (protocol === "file:") return true;
   const host = (hostname || "").toLowerCase();
@@ -109,7 +125,8 @@ function isLocalEnvironment() {
   );
 }
 
-const CAN_EDIT = isLocalEnvironment();
+const IS_DESKTOP_APP = isTauriDesktop();
+const CAN_EDIT = IS_DESKTOP_APP || isLocalHostOnly();
 
 const state = {
   publishedData: null,
@@ -124,6 +141,7 @@ const state = {
   popoverCell: null, // { dayKey, slotId, anchorEl }
   toastTimer: null,
   localServer: null, // populated when serve.py is running
+  desktopConfig: { defaultRepo: "", defaultBranch: "main", defaultPath: "schedule.json" },
   isPublishing: false,
   fileHandle: null // File System Access API handle for 1-click re-saves
 };
@@ -141,6 +159,7 @@ const dom = {
   editModeLabel: document.getElementById("editModeLabel"),
   editToolbar: document.getElementById("editToolbar"),
   draftBadge: document.getElementById("draftBadge"),
+  desktopSyncBtn: document.getElementById("desktopSyncBtn"),
   settingsBtn: document.getElementById("settingsBtn"),
   discardDraftBtn: document.getElementById("discardDraftBtn"),
   quickSaveBtn: document.getElementById("quickSaveBtn"),
@@ -173,6 +192,19 @@ const dom = {
   appModal: document.getElementById("appModal"),
   modalTitle: document.getElementById("modalTitle"),
   closeModalBtn: document.getElementById("closeModalBtn"),
+  quickDesktopBox: document.getElementById("quickDesktopBox"),
+  desktopConnectedBanner: document.getElementById("desktopConnectedBanner"),
+  desktopRepoMeta: document.getElementById("desktopRepoMeta"),
+  desktopLiveLink: document.getElementById("desktopLiveLink"),
+  desktopConnectForm: document.getElementById("desktopConnectForm"),
+  desktopIntroText: document.getElementById("desktopIntroText"),
+  deskRepo: document.getElementById("deskRepo"),
+  deskToken: document.getElementById("deskToken"),
+  deskBranch: document.getElementById("deskBranch"),
+  deskPath: document.getElementById("deskPath"),
+  desktopStatusMsg: document.getElementById("desktopStatusMsg"),
+  desktopDisconnectBtn: document.getElementById("desktopDisconnectBtn"),
+  desktopPublishBtn: document.getElementById("desktopPublishBtn"),
   quickServerBox: document.getElementById("quickServerBox"),
   quickManualBox: document.getElementById("quickManualBox"),
   serverRepoMeta: document.getElementById("serverRepoMeta"),
@@ -506,17 +538,25 @@ function renderHeader() {
       : "Press <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme";
   }
 
-  // Update toolbar buttons based on whether local publish server (serve.py) is active
-  const hasServer = CAN_EDIT && Boolean(state.localServer);
+  // Update toolbar buttons based on desktop app vs local publish server (serve.py)
+  const hasServer = CAN_EDIT && !IS_DESKTOP_APP && Boolean(state.localServer);
   const canGitPush = hasServer && state.localServer.isGitRepo && Boolean(state.localServer.remoteUrl);
+  const deskCreds = IS_DESKTOP_APP ? getSavedGitHubCreds() : null;
+  const isDeskConnected = Boolean(deskCreds && deskCreds.repo && deskCreds.token);
+
+  dom.desktopSyncBtn.hidden = !(IS_DESKTOP_APP && isDeskConnected);
   dom.quickSaveBtn.hidden = !hasServer;
-  dom.publishOptionsBtn.hidden = !hasServer;
+  dom.publishOptionsBtn.hidden = !(hasServer || IS_DESKTOP_APP);
   if (!state.isPublishing) {
-    dom.publishBtnLabel.textContent = canGitPush
-      ? "Publish Live"
-      : hasServer
-        ? "Save to Disk"
-        : "Save & Publish";
+    if (IS_DESKTOP_APP) {
+      dom.publishBtnLabel.textContent = isDeskConnected ? "Publish Live" : "Connect & Publish";
+    } else {
+      dom.publishBtnLabel.textContent = canGitPush
+        ? "Publish Live"
+        : hasServer
+          ? "Save to Disk"
+          : "Save & Publish";
+    }
   }
 
   // Updated timestamp
@@ -1092,6 +1132,7 @@ function closeModal() {
   dom.appModal.hidden = true;
   dom.ghStatusMsg.hidden = true;
   dom.localStatusMsg.hidden = true;
+  dom.desktopStatusMsg.hidden = true;
 }
 
 function switchModalTab(tabName) {
@@ -1277,11 +1318,234 @@ function guessGitHubRepoFromLocation() {
   return "";
 }
 
+function getSavedGitHubCreds() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEYS.GITHUB) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function derivePagesUrlFromRepo(repo) {
+  const clean = String(repo || "").trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
+  const [owner, name] = clean.split("/");
+  if (!owner || !name) return "";
+  if (name.toLowerCase() === `${owner.toLowerCase()}.github.io`) {
+    return `https://${owner.toLowerCase()}.github.io/`;
+  }
+  return `https://${owner.toLowerCase()}.github.io/${name}/`;
+}
+
+function decodeBase64Utf8(b64) {
+  const bin = atob(String(b64 || "").replace(/\s+/g, ""));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+async function syncFromGitHub(silent = false) {
+  if (!IS_DESKTOP_APP) return false;
+  const saved = getSavedGitHubCreds();
+  const repo = (saved.repo || state.desktopConfig.defaultRepo || "").trim();
+  const branch = (saved.branch || state.desktopConfig.defaultBranch || "main").trim();
+  const filePath = (saved.path || state.desktopConfig.defaultPath || "schedule.json").trim();
+  const token = (saved.token || "").trim();
+  if (!repo || !repo.includes("/")) return false;
+
+  try {
+    let remoteData = null;
+    if (token) {
+      const apiUrl = `https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`;
+      const res = await fetch(apiUrl, {
+        cache: "no-store",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28"
+        }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.content) {
+          remoteData = JSON.parse(decodeBase64Utf8(json.content));
+        }
+      }
+    }
+
+    if (!remoteData) {
+      const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${filePath}?t=${Date.now()}`;
+      const rawRes = await fetch(rawUrl, { cache: "no-store" });
+      if (rawRes.ok) {
+        remoteData = await rawRes.json();
+      }
+    }
+
+    if (!remoteData) {
+      if (!silent) showToast("Could not load live schedule from GitHub");
+      return false;
+    }
+
+    state.publishedData = normalizeData(remoteData);
+    if (!state.hasDraft || !silent) {
+      state.data = deepClone(state.publishedData);
+      clearDraft();
+      renderAll();
+    }
+    if (!silent) showToast("Synced latest live schedule");
+    return true;
+  } catch {
+    if (!silent) showToast("Offline — using local schedule");
+    return false;
+  }
+}
+
+async function pushToGitHubApi({ repo, branch, filePath, token, message }) {
+  const apiBase = `https://api.github.com/repos/${repo}/contents/${filePath}`;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28"
+  };
+
+  let sha = undefined;
+  const getRes = await fetch(`${apiBase}?ref=${encodeURIComponent(branch)}`, { headers });
+  if (getRes.ok) {
+    const existing = await getRes.json();
+    sha = existing.sha;
+  } else if (getRes.status !== 404) {
+    const errJson = await getRes.json().catch(() => ({}));
+    throw new Error(errJson.message || `GitHub returned ${getRes.status}`);
+  }
+
+  state.data.updatedAt = new Date().toISOString();
+  const payloadStr = JSON.stringify(state.data, null, 2) + "\n";
+
+  const putRes = await fetch(apiBase, {
+    method: "PUT",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message,
+      content: encodeBase64Utf8(payloadStr),
+      branch,
+      ...(sha ? { sha } : {})
+    })
+  });
+
+  if (!putRes.ok) {
+    const errJson = await putRes.json().catch(() => ({}));
+    if (putRes.status === 403) {
+      throw new Error(
+        "Token lacks write access. In GitHub token settings, select this repository under Repository access and set Repository permissions → Contents to Read and write."
+      );
+    }
+    throw new Error(errJson.message || `Publish failed (${putRes.status})`);
+  }
+
+  state.publishedData = deepClone(state.data);
+  clearDraft();
+  renderAll();
+}
+
+function showDesktopStatus(text, type, linkUrl = "") {
+  dom.desktopStatusMsg.innerHTML = linkUrl
+    ? `${escapeHtml(text)} <a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" class="inline-link">View Website ↗</a>`
+    : escapeHtml(text);
+  dom.desktopStatusMsg.className = `status-banner ${type}`;
+  dom.desktopStatusMsg.hidden = false;
+}
+
+async function publishFromDesktop(overrideCreds = null) {
+  if (!IS_DESKTOP_APP || state.isPublishing) return;
+  const saved = overrideCreds || getSavedGitHubCreds();
+  const repo = String(saved.repo || "").trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
+  const branch = String(saved.branch || "main").trim() || "main";
+  const filePath = String(saved.path || "schedule.json").trim().replace(/^\/+/, "") || "schedule.json";
+  const token = String(saved.token || "").trim();
+
+  if (!repo.includes("/") || !token) {
+    openModal("quick");
+    return;
+  }
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.GITHUB, JSON.stringify({ repo, branch, path: filePath, token }));
+  } catch {
+    // Ignore
+  }
+
+  state.isPublishing = true;
+  dom.publishBtn.disabled = true;
+  dom.desktopPublishBtn.disabled = true;
+  dom.publishBtnLabel.textContent = "Publishing…";
+  dom.desktopPublishBtn.textContent = "Publishing…";
+  dom.desktopStatusMsg.hidden = true;
+
+  try {
+    await pushToGitHubApi({
+      repo,
+      branch,
+      filePath,
+      token,
+      message: "Update weekly availability"
+    });
+    const pagesUrl = derivePagesUrlFromRepo(repo);
+    showToast("Published! Your website updates in ~30s");
+    populateModalFields();
+    if (!dom.appModal.hidden) {
+      showDesktopStatus("Published! Your live website updates in ~30 seconds.", "success", pagesUrl);
+    }
+  } catch (err) {
+    showToast(`Publish failed: ${err.message}`);
+    if (dom.appModal.hidden) {
+      openModal("quick");
+    }
+    showDesktopStatus(`Could not publish: ${err.message}`, "error");
+  } finally {
+    state.isPublishing = false;
+    dom.publishBtn.disabled = false;
+    dom.desktopPublishBtn.disabled = false;
+    dom.desktopPublishBtn.textContent = "Save & Publish Live";
+    renderHeader();
+  }
+}
+
 function populateModalFields() {
+  // Hide redundant GitHub Token tab in Desktop App (Quick Publish handles it cleanly)
+  const ghTabBtn = document.querySelector('.modal-tab[data-tab="github"]');
+  if (ghTabBtn) ghTabBtn.hidden = IS_DESKTOP_APP;
+
   // Quick Publish tab
-  const hasServer = Boolean(state.localServer);
+  const hasServer = !IS_DESKTOP_APP && Boolean(state.localServer);
+  dom.quickDesktopBox.hidden = !IS_DESKTOP_APP;
   dom.quickServerBox.hidden = !hasServer;
-  dom.quickManualBox.hidden = hasServer;
+  dom.quickManualBox.hidden = IS_DESKTOP_APP || hasServer;
+
+  const savedGh = getSavedGitHubCreds();
+
+  if (IS_DESKTOP_APP) {
+    const repo = savedGh.repo || state.desktopConfig.defaultRepo || "";
+    const branch = savedGh.branch || state.desktopConfig.defaultBranch || "main";
+    const filePath = savedGh.path || state.desktopConfig.defaultPath || "schedule.json";
+    const token = savedGh.token || "";
+    const connected = Boolean(repo && token);
+
+    dom.deskRepo.value = repo;
+    dom.deskToken.value = token;
+    dom.deskBranch.value = branch;
+    dom.deskPath.value = filePath;
+
+    dom.desktopConnectedBanner.hidden = !connected;
+    dom.desktopDisconnectBtn.hidden = !connected;
+    dom.desktopIntroText.hidden = connected;
+    if (connected) {
+      dom.desktopRepoMeta.textContent = repo;
+      const pagesUrl = derivePagesUrlFromRepo(repo);
+      dom.desktopLiveLink.href = pagesUrl || `https://github.com/${repo}`;
+    }
+  }
+
   if (hasServer) {
     const metaParts = [`branch ${state.localServer.branch || "main"}`];
     if (state.localServer.remoteUrl) {
@@ -1291,15 +1555,7 @@ function populateModalFields() {
     dom.localPublishBtn.hidden = !(state.localServer.isGitRepo && state.localServer.remoteUrl);
   }
 
-  // GitHub saved config
-  let savedGh = {};
-  try {
-    savedGh = JSON.parse(localStorage.getItem(STORAGE_KEYS.GITHUB) || "{}");
-  } catch {
-    savedGh = {};
-  }
-
-  dom.ghRepo.value = savedGh.repo || guessGitHubRepoFromLocation();
+  dom.ghRepo.value = savedGh.repo || state.desktopConfig.defaultRepo || guessGitHubRepoFromLocation();
   dom.ghBranch.value = savedGh.branch || "main";
   dom.ghPath.value = savedGh.path || "schedule.json";
   dom.ghToken.value = savedGh.token || "";
@@ -1359,46 +1615,7 @@ async function handleGitHubPublish(e) {
   dom.ghStatusMsg.hidden = true;
 
   try {
-    const apiBase = `https://api.github.com/repos/${repo}/contents/${filePath}`;
-    const headers = {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28"
-    };
-
-    // Fetch existing SHA if present
-    let sha = undefined;
-    const getRes = await fetch(`${apiBase}?ref=${encodeURIComponent(branch)}`, { headers });
-    if (getRes.ok) {
-      const existing = await getRes.json();
-      sha = existing.sha;
-    } else if (getRes.status !== 404) {
-      const errJson = await getRes.json().catch(() => ({}));
-      throw new Error(errJson.message || `GitHub returned ${getRes.status}`);
-    }
-
-    state.data.updatedAt = new Date().toISOString();
-    const payloadStr = JSON.stringify(state.data, null, 2) + "\n";
-
-    const putRes = await fetch(apiBase, {
-      method: "PUT",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message,
-        content: encodeBase64Utf8(payloadStr),
-        branch,
-        ...(sha ? { sha } : {})
-      })
-    });
-
-    if (!putRes.ok) {
-      const errJson = await putRes.json().catch(() => ({}));
-      throw new Error(errJson.message || `Publish failed (${putRes.status})`);
-    }
-
-    state.publishedData = deepClone(state.data);
-    clearDraft();
-    renderAll();
+    await pushToGitHubApi({ repo, branch, filePath, token, message });
     showGhStatus("Published to GitHub! Your GitHub Pages site will update within ~30 seconds.", "success");
     showToast("Schedule published to GitHub");
   } catch (err) {
@@ -1455,20 +1672,29 @@ function bindEvents() {
   dom.popoverBackdrop.addEventListener("click", closeCellPopover);
 
   dom.editModeBtn.addEventListener("click", () => setEditMode(!state.editMode));
+  dom.desktopSyncBtn.addEventListener("click", () => {
+    if (state.hasDraft && !confirm("Reload live schedule from your website? Unsaved changes will be replaced.")) {
+      return;
+    }
+    syncFromGitHub(false);
+  });
   dom.quickSaveBtn.addEventListener("click", () => saveViaLocalServer());
   dom.publishBtn.addEventListener("click", () => {
+    if (IS_DESKTOP_APP) {
+      const saved = getSavedGitHubCreds();
+      if (saved.repo && saved.token) {
+        publishFromDesktop(saved);
+      } else {
+        openModal("quick");
+      }
+      return;
+    }
     if (state.localServer) {
       publishViaLocalServer();
       return;
     }
-    // If user already saved a GitHub token, jump straight to GitHub Token tab
-    let hasSavedToken = false;
-    try {
-      const gh = JSON.parse(localStorage.getItem(STORAGE_KEYS.GITHUB) || "{}");
-      hasSavedToken = Boolean(gh.token && gh.repo);
-    } catch {
-      hasSavedToken = false;
-    }
+    const saved = getSavedGitHubCreds();
+    const hasSavedToken = Boolean(saved.token && saved.repo);
     openModal(hasSavedToken ? "github" : "quick");
   });
   dom.publishOptionsBtn.addEventListener("click", () => openModal("quick"));
@@ -1711,6 +1937,23 @@ function bindEvents() {
     tab.addEventListener("click", () => switchModalTab(tab.dataset.tab));
   });
 
+  dom.desktopConnectForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    publishFromDesktop({
+      repo: dom.deskRepo.value.trim(),
+      token: dom.deskToken.value.trim(),
+      branch: dom.deskBranch.value.trim() || "main",
+      path: dom.deskPath.value.trim() || "schedule.json"
+    });
+  });
+  dom.desktopDisconnectBtn.addEventListener("click", () => {
+    localStorage.removeItem(STORAGE_KEYS.GITHUB);
+    dom.deskToken.value = "";
+    populateModalFields();
+    renderHeader();
+    showToast("Disconnected from GitHub");
+  });
+
   dom.localSaveOnlyBtn.addEventListener("click", () => saveViaLocalServer());
   dom.localPublishBtn.addEventListener("click", () => publishViaLocalServer(dom.localCommitMsg.value));
   dom.directSaveFileBtn.addEventListener("click", () => saveScheduleToFile());
@@ -1813,6 +2056,29 @@ function bindEvents() {
   });
 
   // Global Keyboard Shortcuts
+  if (IS_DESKTOP_APP) {
+    document.addEventListener("click", async (e) => {
+      const link = e.target.closest('a[href^="http://"], a[href^="https://"]');
+      if (!link) return;
+      e.preventDefault();
+      const url = link.href;
+      try {
+        if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === "function") {
+          await window.__TAURI_INTERNALS__.invoke("open_external", { url });
+          return;
+        }
+      } catch {
+        // Fall through to clipboard fallback
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("Link copied — paste in your browser");
+      } catch {
+        showToast(url);
+      }
+    });
+  }
+
   document.addEventListener("keydown", (e) => {
     const tag = document.activeElement?.tagName;
     const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
@@ -1901,7 +2167,7 @@ async function init() {
     }
 
     const params = new URLSearchParams(window.location.search);
-    if (params.get("edit") === "1") {
+    if (IS_DESKTOP_APP || params.get("edit") === "1") {
       state.editMode = true;
       state.activeBrushId = state.data.statuses[0]?.id || null;
     }
@@ -1911,9 +2177,25 @@ async function init() {
     state.editMode = false;
   }
 
+  if (IS_DESKTOP_APP) {
+    try {
+      const cfgRes = await fetch("./desktop-config.json", { cache: "no-store" });
+      if (cfgRes.ok) {
+        const cfg = await cfgRes.json();
+        state.desktopConfig = { ...state.desktopConfig, ...cfg };
+      }
+    } catch {
+      // Optional config
+    }
+  }
+
   bindEvents();
   renderAll();
-  detectLocalServer();
+  if (IS_DESKTOP_APP) {
+    syncFromGitHub(true);
+  } else {
+    detectLocalServer();
+  }
 
   // Live clock & current slot refresh every 15s (only re-render grid when active slot changes)
   const getLiveKey = () => {

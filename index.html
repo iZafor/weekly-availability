@@ -71,6 +71,7 @@
           <span id="draftBadge" class="draft-badge" hidden>Unsaved draft</span>
         </div>
         <div class="edit-toolbar-right">
+          <button type="button" id="desktopSyncBtn" class="btn btn-ghost btn-sm" title="Reload latest schedule from your live website" hidden>Sync Live</button>
           <button type="button" id="settingsBtn" class="btn btn-ghost btn-sm">Settings</button>
           <button type="button" id="discardDraftBtn" class="btn btn-ghost btn-sm" hidden>Reset</button>
           <button type="button" id="quickSaveBtn" class="btn btn-secondary btn-sm" title="Save directly to schedule.json (Ctrl+S)" hidden>Save</button>
@@ -82,7 +83,7 @@
             </svg>
             <span id="publishBtnLabel">Save &amp; Publish</span>
           </button>
-          <button type="button" id="publishOptionsBtn" class="btn btn-icon btn-sm" title="More publish options" aria-label="More publish options" hidden>⋯</button>
+          <button type="button" id="publishOptionsBtn" class="btn btn-icon btn-sm" title="Connection &amp; publish options" aria-label="Connection and publish options" hidden>⋯</button>
         </div>
       </div>
     </header>
@@ -199,8 +200,61 @@
     </div>
 
     <div class="modal-body">
-      <!-- Tab 1: Quick Publish (1-click local server OR direct file save) -->
+      <!-- Tab 1: Quick Publish (Desktop App OR 1-click local server OR direct file save) -->
       <div id="tab-quick" class="modal-panel">
+        <!-- Shown in standalone Desktop App (non-technical friendly 1-time setup + 1-click publish) -->
+        <div id="quickDesktopBox" class="form-stack" hidden>
+          <div id="desktopConnectedBanner" class="server-pill-card" hidden>
+            <span class="server-dot" aria-hidden="true"></span>
+            <div class="server-pill-info">
+              <strong>Connected to your live schedule</strong>
+              <span id="desktopRepoMeta" class="mono-meta">Ready to publish</span>
+            </div>
+            <a id="desktopLiveLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs" style="margin-left:auto;">View Site ↗</a>
+          </div>
+
+          <form id="desktopConnectForm" class="form-stack">
+            <p class="panel-intro" id="desktopIntroText" style="margin:0;">
+              Connect once with your access key. After that, clicking <strong>Publish Live</strong> updates your website in one click.
+            </p>
+
+            <label class="field">
+              <span>Schedule Repository</span>
+              <input type="text" id="deskRepo" placeholder="username/weekly-availability" autocomplete="off" required />
+            </label>
+
+            <label class="field">
+              <span>
+                Access Key
+                <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="inline-link">Get a key ↗</a>
+              </span>
+              <input type="password" id="deskToken" placeholder="Paste your GitHub access key…" autocomplete="off" required />
+              <small class="field-hint">Set <strong>Repository access</strong> to this repo and <strong>Repository permissions → Contents</strong> to <strong>Read and write</strong>.</small>
+            </label>
+
+            <details class="advanced-details">
+              <summary>Advanced options</summary>
+              <div class="form-row-2" style="margin-top:10px;">
+                <label class="field">
+                  <span>Branch</span>
+                  <input type="text" id="deskBranch" value="main" autocomplete="off" />
+                </label>
+                <label class="field">
+                  <span>File</span>
+                  <input type="text" id="deskPath" value="schedule.json" autocomplete="off" />
+                </label>
+              </div>
+            </details>
+
+            <div id="desktopStatusMsg" class="status-banner" hidden></div>
+
+            <div class="quick-actions-row">
+              <button type="button" id="desktopDisconnectBtn" class="btn btn-ghost btn-sm" hidden>Disconnect</button>
+              <button type="submit" id="desktopPublishBtn" class="btn btn-accent">Save &amp; Publish Live</button>
+            </div>
+          </form>
+        </div>
+
         <!-- Shown when serve.py is running -->
         <div id="quickServerBox" class="form-stack" hidden>
           <div class="server-pill-card">

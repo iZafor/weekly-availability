@@ -1591,6 +1591,12 @@ kbd {
   color: var(--text-muted);
 }
 
+.field-hint {
+  font-size: 0.76rem;
+  color: var(--text-subtle);
+  line-height: 1.35;
+}
+
 .field input[type="text"],
 .field input[type="password"],
 .field select,
@@ -1729,6 +1735,21 @@ kbd {
 
 .inline-link:hover {
   text-decoration: underline;
+}
+
+.advanced-details {
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.advanced-details summary {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
 }
 
 .export-actions {

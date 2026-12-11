@@ -34,7 +34,18 @@ A lightweight, zero-build static web app showing your current week's availabilit
 
 Editing and publishing tools are **automatically disabled on GitHub Pages** so the hosted site stays strictly read-only for visitors.
 
-### Option 1: 1-Click Publish with `serve.py` (Recommended)
+### Option 1: Lightweight Desktop App (Best for Non-Technical Users)
+A tiny (~5–10 MB) standalone **Tauri** app for **Windows, macOS, and Linux** — no Python, Git, or terminal needed.
+
+1. **Build installers automatically via GitHub Actions**:
+   - Open the **Actions** tab → **Build Desktop App (Cross-Platform)** → **Run workflow** (or push a tag like `git tag v1.0.0 && git push --tags`).
+   - Download the installer for Windows (`.msi`/`.exe`), macOS (`.dmg`), or Linux (`.AppImage`/`.deb`) from your repo's **Releases** page.
+2. **Use the app**:
+   - Double-click **Weekly Availability** — it opens straight into Edit Mode and automatically syncs your latest live schedule.
+   - First time only: click **Connect & Publish** (your repository is already pre-filled) and paste a GitHub fine-grained access key (**Contents: Read and write** on this repo).
+   - Anytime after: paint your cells and click **Publish Live** (1 click).
+
+### Option 2: 1-Click Publish with `serve.py` (Local Dev)
 Run the included zero-dependency local server:
 
 ```bash
@@ -46,9 +57,5 @@ It automatically opens the app in Edit Mode (`http://127.0.0.1:8000/?edit=1`):
 2. Click **Publish Live** (1 click) — saves `schedule.json`, commits, and pushes using your existing local `git` credentials (no GitHub tokens to create or paste).
    - Or click **Save** (`Ctrl+S` / `Cmd+S`) to save `schedule.json` to disk without pushing yet.
 
-### Option 2: Plain Static Server (`http.server`)
-If you run `python3 -m http.server 8000`:
-- Click **Save & Publish → Save schedule.json** to overwrite `schedule.json` directly on disk (uses the File System Access API in Chromium/Edge, or downloads otherwise), then click **Copy git push command** — or use the **GitHub Token** tab to push via `api.github.com`.
-
-### Option 3: Edit `schedule.json` Directly
-Edit `schedule.json` locally (or on GitHub.com) and push to `main`.
+### Option 3: Plain Static Server or Direct Edit
+- Run `python3 -m http.server 8000` and click **Save & Publish → Save schedule.json** (overwrites `schedule.json` via File System Access API), or edit `schedule.json` directly and push to `main`.

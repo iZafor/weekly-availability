@@ -2,3 +2,8 @@
 Thumbs.db
 .schedule.json.tmp
 __pycache__/
+_site/
+desktop/node_modules/
+desktop/web-dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
