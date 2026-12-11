@@ -1928,10 +1928,6 @@ kbd {
   }
 
   /* Compact Mobile Week Grid */
-  .grid-scroll {
-    scroll-snap-type: x proximity;
-  }
-
   .schedule-grid {
     grid-template-columns: 78px repeat(var(--day-count, 7), minmax(118px, 1fr));
     width: max-content;
@@ -1951,10 +1947,6 @@ kbd {
   .grid-corner,
   .day-header {
     padding: 10px 8px;
-  }
-
-  .day-header {
-    scroll-snap-align: start;
   }
 
   .day-name {

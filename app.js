@@ -1272,12 +1272,6 @@ function bindEvents() {
       state.viewMode = tab.dataset.view;
       closeCellPopover();
       renderSchedule();
-      if (state.viewMode === "week" && window.innerWidth <= 720) {
-        const todayHeader = dom.scheduleGrid.querySelector(".day-header.is-today");
-        if (todayHeader) {
-          todayHeader.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-        }
-      }
     });
   });
 
@@ -1677,10 +1671,20 @@ async function init() {
   bindEvents();
   renderAll();
 
-  // Live clock & current slot refresh every 15s
+  // Live clock & current slot refresh every 15s (only re-render grid when active slot changes)
+  const getLiveKey = () => {
+    const live = getLiveSlotInfo();
+    return `${live.todayKey}:${live.state}:${live.slot?.id || live.nextSlot?.id || ""}`;
+  };
+  let lastLiveKey = getLiveKey();
+
   setInterval(() => {
     renderLiveClockAndStatus();
-    renderSchedule();
+    const nextKey = getLiveKey();
+    if (nextKey !== lastLiveKey) {
+      lastLiveKey = nextKey;
+      renderSchedule();
+    }
   }, 15000);
 }
 
