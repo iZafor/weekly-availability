@@ -52,14 +52,17 @@
   "statuses": [
     {
       "id": "status_mximlar6",
-      "label": "Custom Status",
-      "color": "#0EA5E9",
+      "label": "Busy",
+      "color": "#ed333b",
       "meaning": "Describe what this color means."
     }
   ],
   "grid": {
-    "fri": {}
+    "fri": {
+      "s1": "status_mximlar6",
+      "s4": "status_mximlar6"
+    }
   },
   "notes": {},
-  "updatedAt": "2026-12-11T08:21:50.247Z"
+  "updatedAt": "2026-12-11T16:11:54.384Z"
 }
