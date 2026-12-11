@@ -73,14 +73,16 @@
         <div class="edit-toolbar-right">
           <button type="button" id="settingsBtn" class="btn btn-ghost btn-sm">Settings</button>
           <button type="button" id="discardDraftBtn" class="btn btn-ghost btn-sm" hidden>Reset</button>
+          <button type="button" id="quickSaveBtn" class="btn btn-secondary btn-sm" title="Save directly to schedule.json (Ctrl+S)" hidden>Save</button>
           <button type="button" id="publishBtn" class="btn btn-accent btn-sm">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="17 8 12 3 7 8"></polyline>
               <line x1="12" y1="3" x2="12" y2="15"></line>
             </svg>
-            Save &amp; Publish
+            <span id="publishBtnLabel">Save &amp; Publish</span>
           </button>
+          <button type="button" id="publishOptionsBtn" class="btn btn-icon btn-sm" title="More publish options" aria-label="More publish options" hidden>⋯</button>
         </div>
       </div>
     </header>
@@ -190,16 +192,71 @@
     </div>
 
     <div class="modal-tabs" role="tablist">
-      <button type="button" class="modal-tab active" data-tab="github" role="tab" aria-selected="true">Push to GitHub</button>
-      <button type="button" class="modal-tab" data-tab="export" role="tab" aria-selected="false">Export / Import JSON</button>
-      <button type="button" class="modal-tab" data-tab="settings" role="tab" aria-selected="false">Schedule Settings</button>
+      <button type="button" class="modal-tab active" data-tab="quick" role="tab" aria-selected="true">Quick Publish</button>
+      <button type="button" class="modal-tab" data-tab="github" role="tab" aria-selected="false">GitHub Token</button>
+      <button type="button" class="modal-tab" data-tab="export" role="tab" aria-selected="false">JSON</button>
+      <button type="button" class="modal-tab" data-tab="settings" role="tab" aria-selected="false">Settings</button>
     </div>
 
     <div class="modal-body">
-      <!-- Tab 1: Direct GitHub Push -->
-      <div id="tab-github" class="modal-panel">
+      <!-- Tab 1: Quick Publish (1-click local server OR direct file save) -->
+      <div id="tab-quick" class="modal-panel">
+        <!-- Shown when serve.py is running -->
+        <div id="quickServerBox" class="form-stack" hidden>
+          <div class="server-pill-card">
+            <span class="server-dot" aria-hidden="true"></span>
+            <div class="server-pill-info">
+              <strong>Local publish server connected</strong>
+              <span id="serverRepoMeta" class="mono-meta">Ready to save &amp; push</span>
+            </div>
+          </div>
+
+          <label class="field">
+            <span>Commit Message (optional)</span>
+            <input type="text" id="localCommitMsg" value="Update weekly availability" autocomplete="off" />
+          </label>
+
+          <div id="localStatusMsg" class="status-banner" hidden></div>
+
+          <div class="quick-actions-row">
+            <button type="button" id="localSaveOnlyBtn" class="btn btn-secondary">Save to schedule.json</button>
+            <button type="button" id="localPublishBtn" class="btn btn-accent">Save, Commit &amp; Push Live</button>
+          </div>
+        </div>
+
+        <!-- Shown when running plain http.server or file:// -->
+        <div id="quickManualBox" class="form-stack">
+          <div class="quick-card">
+            <div class="quick-card-head">
+              <strong>Direct Save to <code>schedule.json</code></strong>
+              <span class="quick-tag">No token needed</span>
+            </div>
+            <p class="panel-intro" style="margin:0;">
+              Overwrite <code>schedule.json</code> directly on disk, then push to GitHub to update your live page.
+            </p>
+            <div class="quick-actions-row">
+              <button type="button" id="directSaveFileBtn" class="btn btn-primary">Save schedule.json</button>
+              <button type="button" id="copyGitCmdBtn" class="btn btn-secondary">Copy git push command</button>
+            </div>
+          </div>
+
+          <div class="quick-tip-card">
+            <div class="quick-card-head">
+              <strong>Want true 1-click Publish?</strong>
+              <button type="button" id="copyServeCmdBtn" class="btn btn-ghost btn-xs">Copy command</button>
+            </div>
+            <p class="panel-intro" style="margin:0;">
+              Start locally with <code>python3 serve.py</code> instead of <code>http.server</code>. Clicking <strong>Publish Live</strong> will save <code>schedule.json</code>, commit, and push automatically using your local git login.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Direct GitHub Token Push -->
+      <div id="tab-github" class="modal-panel" hidden>
         <p class="panel-intro">
-          Update your live GitHub Pages site directly from the browser. Your token is saved only in your browser's local storage and is sent exclusively to <code>api.github.com</code>.
+          Push directly via <code>api.github.com</code> without running <code>serve.py</code>. Your token stays in local storage only.
+          <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="inline-link">Create fine-grained token ↗</a>
         </p>
 
         <form id="githubPublishForm" class="form-stack">

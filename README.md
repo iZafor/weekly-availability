@@ -32,22 +32,23 @@ A lightweight, zero-build static web app showing your current week's availabilit
 
 ## Updating Your Status (Local-Only Editing)
 
-Editing and publishing tools are **automatically disabled on GitHub Pages** (and any public domain) so the hosted site stays strictly read-only for visitors. Run the app locally to update your schedule:
+Editing and publishing tools are **automatically disabled on GitHub Pages** so the hosted site stays strictly read-only for visitors.
+
+### Option 1: 1-Click Publish with `serve.py` (Recommended)
+Run the included zero-dependency local server:
 
 ```bash
-python3 -m http.server 8000
+python3 serve.py
 ```
 
-Open `http://localhost:8000`, click **Update** (or press `E`), paint cells, customize colors/meanings in **Color Guide**, and publish using any of these options:
+It automatically opens the app in Edit Mode (`http://127.0.0.1:8000/?edit=1`):
+1. Click or drag cells to paint statuses (and customize colors in **Color Guide**).
+2. Click **Publish Live** (1 click) — saves `schedule.json`, commits, and pushes using your existing local `git` credentials (no GitHub tokens to create or paste).
+   - Or click **Save** (`Ctrl+S` / `Cmd+S`) to save `schedule.json` to disk without pushing yet.
 
-### Option 1: Push Directly to GitHub from the Local App
-1. Click **Save & Publish → Push to GitHub**.
-2. Enter `owner/repo`, branch (`main`), and a **Fine-grained GitHub Personal Access Token** scoped only to that repository with **Contents: Read and write** permission.
-3. Click **Commit & Publish Live** — the app commits `schedule.json` via the GitHub API and GitHub Pages redeploys automatically in ~30 seconds.
-
-### Option 2: Download `schedule.json` & Push via Git
-1. Click **Save & Publish → Export / Import JSON → Download schedule.json**.
-2. Replace `schedule.json` in your local repo, commit, and `git push`.
+### Option 2: Plain Static Server (`http.server`)
+If you run `python3 -m http.server 8000`:
+- Click **Save & Publish → Save schedule.json** to overwrite `schedule.json` directly on disk (uses the File System Access API in Chromium/Edge, or downloads otherwise), then click **Copy git push command** — or use the **GitHub Token** tab to push via `api.github.com`.
 
 ### Option 3: Edit `schedule.json` Directly
 Edit `schedule.json` locally (or on GitHub.com) and push to `main`.

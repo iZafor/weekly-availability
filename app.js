@@ -122,7 +122,10 @@ const state = {
   selectedDayKey: DAY_META[new Date().getDay()].key,
   isPainting: false,
   popoverCell: null, // { dayKey, slotId, anchorEl }
-  toastTimer: null
+  toastTimer: null,
+  localServer: null, // populated when serve.py is running
+  isPublishing: false,
+  fileHandle: null // File System Access API handle for 1-click re-saves
 };
 
 const dom = {
@@ -140,7 +143,10 @@ const dom = {
   draftBadge: document.getElementById("draftBadge"),
   settingsBtn: document.getElementById("settingsBtn"),
   discardDraftBtn: document.getElementById("discardDraftBtn"),
+  quickSaveBtn: document.getElementById("quickSaveBtn"),
   publishBtn: document.getElementById("publishBtn"),
+  publishBtnLabel: document.getElementById("publishBtnLabel"),
+  publishOptionsBtn: document.getElementById("publishOptionsBtn"),
   deckSubHint: document.getElementById("deckSubHint"),
   clearFilterBtn: document.getElementById("clearFilterBtn"),
   statusChips: document.getElementById("statusChips"),
@@ -167,6 +173,16 @@ const dom = {
   appModal: document.getElementById("appModal"),
   modalTitle: document.getElementById("modalTitle"),
   closeModalBtn: document.getElementById("closeModalBtn"),
+  quickServerBox: document.getElementById("quickServerBox"),
+  quickManualBox: document.getElementById("quickManualBox"),
+  serverRepoMeta: document.getElementById("serverRepoMeta"),
+  localCommitMsg: document.getElementById("localCommitMsg"),
+  localStatusMsg: document.getElementById("localStatusMsg"),
+  localSaveOnlyBtn: document.getElementById("localSaveOnlyBtn"),
+  localPublishBtn: document.getElementById("localPublishBtn"),
+  directSaveFileBtn: document.getElementById("directSaveFileBtn"),
+  copyGitCmdBtn: document.getElementById("copyGitCmdBtn"),
+  copyServeCmdBtn: document.getElementById("copyServeCmdBtn"),
   githubPublishForm: document.getElementById("githubPublishForm"),
   ghRepo: document.getElementById("ghRepo"),
   ghBranch: document.getElementById("ghBranch"),
@@ -488,6 +504,19 @@ function renderHeader() {
     dom.footerHint.innerHTML = CAN_EDIT
       ? "Press <kbd>E</kbd> to edit · <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme"
       : "Press <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme";
+  }
+
+  // Update toolbar buttons based on whether local publish server (serve.py) is active
+  const hasServer = CAN_EDIT && Boolean(state.localServer);
+  const canGitPush = hasServer && state.localServer.isGitRepo && Boolean(state.localServer.remoteUrl);
+  dom.quickSaveBtn.hidden = !hasServer;
+  dom.publishOptionsBtn.hidden = !hasServer;
+  if (!state.isPublishing) {
+    dom.publishBtnLabel.textContent = canGitPush
+      ? "Publish Live"
+      : hasServer
+        ? "Save to Disk"
+        : "Save & Publish";
   }
 
   // Updated timestamp
@@ -1049,7 +1078,7 @@ function closeCellPopover() {
 
 /* ---------- Modal (Publish, Export/Import, Settings) ---------- */
 
-function openModal(initialTab = "github") {
+function openModal(initialTab = "quick") {
   if (!CAN_EDIT) return;
   closeCellPopover();
   dom.modalBackdrop.hidden = false;
@@ -1062,6 +1091,7 @@ function closeModal() {
   dom.modalBackdrop.hidden = true;
   dom.appModal.hidden = true;
   dom.ghStatusMsg.hidden = true;
+  dom.localStatusMsg.hidden = true;
 }
 
 function switchModalTab(tabName) {
@@ -1071,7 +1101,7 @@ function switchModalTab(tabName) {
     btn.setAttribute("aria-selected", active ? "true" : "false");
   });
 
-  ["github", "export", "settings"].forEach((name) => {
+  ["quick", "github", "export", "settings"].forEach((name) => {
     const panel = document.getElementById(`tab-${name}`);
     if (panel) panel.hidden = name !== tabName;
   });
@@ -1079,6 +1109,162 @@ function switchModalTab(tabName) {
   if (tabName === "export") {
     dom.jsonPreview.value = JSON.stringify(state.data, null, 2);
   }
+}
+
+async function detectLocalServer() {
+  if (!CAN_EDIT || window.location.protocol === "file:") return;
+  try {
+    const res = await fetch("./__api/status", { cache: "no-store" });
+    if (!res.ok) return;
+    const json = await res.json();
+    if (json && json.ok && json.mode === "local-server") {
+      state.localServer = json;
+      renderHeader();
+    }
+  } catch {
+    // Plain static server — fallback to direct file save / GitHub Token
+  }
+}
+
+function showLocalStatus(text, type, linkUrl = "") {
+  dom.localStatusMsg.innerHTML = linkUrl
+    ? `${escapeHtml(text)} <a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" class="inline-link">Open live page ↗</a>`
+    : escapeHtml(text);
+  dom.localStatusMsg.className = `status-banner ${type}`;
+  dom.localStatusMsg.hidden = false;
+}
+
+async function saveViaLocalServer() {
+  if (!CAN_EDIT || !state.localServer || state.isPublishing) return;
+  state.isPublishing = true;
+  dom.quickSaveBtn.disabled = true;
+  dom.localSaveOnlyBtn.disabled = true;
+  try {
+    state.data.updatedAt = new Date().toISOString();
+    const res = await fetch("./__api/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ schedule: state.data })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) {
+      throw new Error(json.error || `Save failed (${res.status})`);
+    }
+    state.publishedData = deepClone(state.data);
+    clearDraft();
+    renderAll();
+    showToast("Saved directly to schedule.json");
+    if (!dom.appModal.hidden) {
+      showLocalStatus("Saved directly to schedule.json on disk.", "success");
+    }
+  } catch (err) {
+    showToast(`Save error: ${err.message}`);
+    if (!dom.appModal.hidden) {
+      showLocalStatus(`Error: ${err.message}`, "error");
+    }
+  } finally {
+    state.isPublishing = false;
+    dom.quickSaveBtn.disabled = false;
+    dom.localSaveOnlyBtn.disabled = false;
+    renderHeader();
+  }
+}
+
+async function publishViaLocalServer(customMessage = "") {
+  if (!CAN_EDIT || !state.localServer || state.isPublishing) return;
+  if (!state.localServer.isGitRepo || !state.localServer.remoteUrl) {
+    await saveViaLocalServer();
+    return;
+  }
+
+  state.isPublishing = true;
+  dom.publishBtn.disabled = true;
+  dom.localPublishBtn.disabled = true;
+  dom.publishBtnLabel.textContent = "Publishing…";
+  dom.localPublishBtn.textContent = "Publishing…";
+
+  try {
+    state.data.updatedAt = new Date().toISOString();
+    const message = (customMessage || dom.localCommitMsg?.value || "Update weekly availability").trim();
+    const res = await fetch("./__api/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ schedule: state.data, message })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) {
+      throw new Error(json.error || `Publish failed (${res.status})`);
+    }
+
+    state.localServer = { ...state.localServer, ...json };
+    state.publishedData = deepClone(state.data);
+    clearDraft();
+    renderAll();
+
+    const summary = json.committed
+      ? `Published (${json.commitHash})! GitHub Pages updating…`
+      : "Synced & pushed to GitHub!";
+    showToast(summary);
+    if (!dom.appModal.hidden) {
+      showLocalStatus(summary, "success", json.pagesUrl || "");
+    }
+  } catch (err) {
+    showToast(`Publish failed: ${err.message}`);
+    if (dom.appModal.hidden) {
+      openModal("quick");
+    }
+    showLocalStatus(`Error: ${err.message}`, "error");
+  } finally {
+    state.isPublishing = false;
+    dom.publishBtn.disabled = false;
+    dom.localPublishBtn.disabled = false;
+    dom.localPublishBtn.textContent = "Save, Commit & Push Live";
+    renderHeader();
+  }
+}
+
+async function saveScheduleToFile() {
+  if (!CAN_EDIT) return;
+  state.data.updatedAt = new Date().toISOString();
+  const payload = JSON.stringify(state.data, null, 2) + "\n";
+
+  // Use native File System Access API when supported (allows overwriting schedule.json in place)
+  if (typeof window.showSaveFilePicker === "function") {
+    try {
+      if (!state.fileHandle) {
+        state.fileHandle = await window.showSaveFilePicker({
+          suggestedName: "schedule.json",
+          types: [
+            {
+              description: "JSON schedule file",
+              accept: { "application/json": [".json"] }
+            }
+          ]
+        });
+      }
+      const writable = await state.fileHandle.createWritable();
+      await writable.write(payload);
+      await writable.close();
+      state.publishedData = deepClone(state.data);
+      clearDraft();
+      renderAll();
+      showToast("Saved directly to schedule.json");
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      state.fileHandle = null;
+    }
+  }
+
+  // Fallback: standard browser download
+  const blob = new Blob([payload], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "schedule.json";
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("Downloaded schedule.json");
 }
 
 function guessGitHubRepoFromLocation() {
@@ -1092,6 +1278,19 @@ function guessGitHubRepoFromLocation() {
 }
 
 function populateModalFields() {
+  // Quick Publish tab
+  const hasServer = Boolean(state.localServer);
+  dom.quickServerBox.hidden = !hasServer;
+  dom.quickManualBox.hidden = hasServer;
+  if (hasServer) {
+    const metaParts = [`branch ${state.localServer.branch || "main"}`];
+    if (state.localServer.remoteUrl) {
+      metaParts.push(state.localServer.remoteUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, ""));
+    }
+    dom.serverRepoMeta.textContent = metaParts.join(" · ");
+    dom.localPublishBtn.hidden = !(state.localServer.isGitRepo && state.localServer.remoteUrl);
+  }
+
   // GitHub saved config
   let savedGh = {};
   try {
@@ -1256,7 +1455,23 @@ function bindEvents() {
   dom.popoverBackdrop.addEventListener("click", closeCellPopover);
 
   dom.editModeBtn.addEventListener("click", () => setEditMode(!state.editMode));
-  dom.publishBtn.addEventListener("click", () => openModal("github"));
+  dom.quickSaveBtn.addEventListener("click", () => saveViaLocalServer());
+  dom.publishBtn.addEventListener("click", () => {
+    if (state.localServer) {
+      publishViaLocalServer();
+      return;
+    }
+    // If user already saved a GitHub token, jump straight to GitHub Token tab
+    let hasSavedToken = false;
+    try {
+      const gh = JSON.parse(localStorage.getItem(STORAGE_KEYS.GITHUB) || "{}");
+      hasSavedToken = Boolean(gh.token && gh.repo);
+    } catch {
+      hasSavedToken = false;
+    }
+    openModal(hasSavedToken ? "github" : "quick");
+  });
+  dom.publishOptionsBtn.addEventListener("click", () => openModal("quick"));
   dom.settingsBtn.addEventListener("click", () => openModal("settings"));
   dom.discardDraftBtn.addEventListener("click", () => {
     if (!confirm("Reset your unsaved draft back to the published schedule?")) return;
@@ -1496,6 +1711,27 @@ function bindEvents() {
     tab.addEventListener("click", () => switchModalTab(tab.dataset.tab));
   });
 
+  dom.localSaveOnlyBtn.addEventListener("click", () => saveViaLocalServer());
+  dom.localPublishBtn.addEventListener("click", () => publishViaLocalServer(dom.localCommitMsg.value));
+  dom.directSaveFileBtn.addEventListener("click", () => saveScheduleToFile());
+  dom.copyGitCmdBtn.addEventListener("click", async () => {
+    const cmd = 'git add schedule.json && git commit -m "Update weekly availability" && git push';
+    try {
+      await navigator.clipboard.writeText(cmd);
+      showToast("Copied git push command");
+    } catch {
+      showToast(cmd);
+    }
+  });
+  dom.copyServeCmdBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText("python3 serve.py");
+      showToast("Copied: python3 serve.py");
+    } catch {
+      showToast("Run: python3 serve.py");
+    }
+  });
+
   dom.githubPublishForm.addEventListener("submit", handleGitHubPublish);
   dom.clearGhCredsBtn.addEventListener("click", () => {
     localStorage.removeItem(STORAGE_KEYS.GITHUB);
@@ -1593,6 +1829,13 @@ function bindEvents() {
       return;
     }
 
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && CAN_EDIT && state.editMode) {
+      e.preventDefault();
+      if (state.localServer) saveViaLocalServer();
+      else saveScheduleToFile();
+      return;
+    }
+
     if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
 
     const lower = e.key.toLowerCase();
@@ -1670,6 +1913,7 @@ async function init() {
 
   bindEvents();
   renderAll();
+  detectLocalServer();
 
   // Live clock & current slot refresh every 15s (only re-render grid when active slot changes)
   const getLiveKey = () => {
