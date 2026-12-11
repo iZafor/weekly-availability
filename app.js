@@ -145,6 +145,7 @@ const dom = {
   drawerTip: document.getElementById("drawerTip"),
   addStatusBtn: document.getElementById("addStatusBtn"),
   closeDrawerBtn: document.getElementById("closeDrawerBtn"),
+  popoverBackdrop: document.getElementById("popoverBackdrop"),
   cellPopover: document.getElementById("cellPopover"),
   modalBackdrop: document.getElementById("modalBackdrop"),
   appModal: document.getElementById("appModal"),
@@ -709,15 +710,39 @@ function renderDayFocusView(visibleDays) {
   const { todayKey, dateByDayKey } = getCurrentWeekDates();
   const live = getLiveSlotInfo();
 
+  dom.dayPickerBar.style.setProperty("--day-count", String(visibleDays.length));
   dom.dayPickerBar.innerHTML = visibleDays
     .map((day) => {
       const d = dateByDayKey[day.key];
       const active = day.key === state.selectedDayKey;
       const isToday = day.key === todayKey;
+
+      // Collect up to 3 distinct status colors present on this day
+      const seenColors = [];
+      for (const slot of state.data.slots) {
+        const st = getStatusById(getCellStatusId(day.key, slot.id));
+        if (st) {
+          const c = sanitizeColor(st.color);
+          if (!seenColors.includes(c)) seenColors.push(c);
+          if (seenColors.length === 3) break;
+        }
+      }
+      const dotsHtml = seenColors
+        .map((c) => `<span class="day-pill-dot" style="background:${c}"></span>`)
+        .join("");
+
       return `
-        <button type="button" class="day-pill ${active ? "active" : ""} ${isToday ? "is-today" : ""}" data-select-day="${day.key}">
+        <button
+          type="button"
+          class="day-pill ${active ? "active" : ""} ${isToday ? "is-today" : ""}"
+          data-select-day="${day.key}"
+          aria-label="${day.full}, ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}${isToday ? " (Today)" : ""}"
+          aria-pressed="${active ? "true" : "false"}"
+        >
+          ${isToday ? `<span class="day-pill-today-dot" aria-hidden="true"></span>` : ""}
           <span class="day-pill-name">${day.short}</span>
           <span class="day-pill-date">${d.getDate()}</span>
+          <span class="day-pill-dots" aria-hidden="true">${dotsHtml}</span>
         </button>
       `;
     })
@@ -741,19 +766,25 @@ function renderDayFocusView(visibleDays) {
           data-day="${dayKey}"
           data-slot="${slot.id}"
         >
-          <div class="day-card-left">
-            <div class="day-card-time">${formatTime12(slot.start)} – ${formatTime12(slot.end)}</div>
-            <div class="day-card-meaning">
-              ${escapeHtml(note || (status ? status.meaning : "No status set for this window"))}
+          <div class="day-card-top">
+            <div class="day-card-time-row">
+              <span class="day-card-time">${formatTime12(slot.start)} – ${formatTime12(slot.end)}</span>
+              ${isLiveNow ? `<span class="slot-live-tag">NOW</span>` : ""}
+            </div>
+            <div class="day-card-right">
+              <span class="status-pill-inline">
+                ${status ? `<span class="slot-dot" style="background:${color}"></span>` : ""}
+                <span>${escapeHtml(status ? status.label : "Unset")}</span>
+              </span>
             </div>
           </div>
-          <div class="day-card-right">
-            ${isLiveNow ? `<span class="slot-live-tag">NOW</span>` : ""}
-            <span class="status-pill-inline">
-              ${status ? `<span class="slot-dot" style="background:${color}"></span>` : ""}
-              <span>${escapeHtml(status ? status.label : "Unset")}</span>
-            </span>
-          </div>
+          ${
+            note
+              ? `<div class="day-card-note">${escapeHtml(note)}</div>`
+              : `<div class="day-card-meaning">${escapeHtml(
+                  status ? status.meaning : state.editMode ? "Tap to choose status or add a note" : "No status set"
+                )}</div>`
+          }
         </div>
       `;
     })
@@ -942,6 +973,7 @@ function openCellPopover(dayKey, slotId, anchorEl) {
     `;
   }
 
+  dom.popoverBackdrop.hidden = false;
   dom.cellPopover.hidden = false;
   positionPopover(anchorEl);
 
@@ -955,6 +987,12 @@ function openCellPopover(dayKey, slotId, anchorEl) {
 }
 
 function positionPopover(anchorEl) {
+  if (window.innerWidth <= 720) {
+    dom.cellPopover.style.left = "";
+    dom.cellPopover.style.top = "";
+    return;
+  }
+
   const rect = anchorEl.getBoundingClientRect();
   const popRect = dom.cellPopover.getBoundingClientRect();
   const pad = 12;
@@ -978,6 +1016,7 @@ function positionPopover(anchorEl) {
 }
 
 function closeCellPopover() {
+  dom.popoverBackdrop.hidden = true;
   dom.cellPopover.hidden = true;
   state.popoverCell = null;
 }
@@ -1183,6 +1222,7 @@ function bindEvents() {
   });
   dom.closeDrawerBtn.addEventListener("click", closeColorGuide);
   dom.drawerBackdrop.addEventListener("click", closeColorGuide);
+  dom.popoverBackdrop.addEventListener("click", closeCellPopover);
 
   dom.editModeBtn.addEventListener("click", () => setEditMode(!state.editMode));
   dom.publishBtn.addEventListener("click", () => openModal("github"));
@@ -1201,6 +1241,12 @@ function bindEvents() {
       state.viewMode = tab.dataset.view;
       closeCellPopover();
       renderSchedule();
+      if (state.viewMode === "week" && window.innerWidth <= 720) {
+        const todayHeader = dom.scheduleGrid.querySelector(".day-header.is-today");
+        if (todayHeader) {
+          todayHeader.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+        }
+      }
     });
   });
 
