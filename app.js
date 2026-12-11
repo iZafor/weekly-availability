@@ -1,0 +1,1605 @@
+const DAY_META = [
+  { key: "sun", short: "Sun", full: "Sunday", index: 0 },
+  { key: "mon", short: "Mon", full: "Monday", index: 1 },
+  { key: "tue", short: "Tue", full: "Tuesday", index: 2 },
+  { key: "wed", short: "Wed", full: "Wednesday", index: 3 },
+  { key: "thu", short: "Thu", full: "Thursday", index: 4 },
+  { key: "fri", short: "Fri", full: "Friday", index: 5 },
+  { key: "sat", short: "Sat", full: "Saturday", index: 6 }
+];
+
+const COLOR_PRESETS = [
+  "#10B981",
+  "#0EA5E9",
+  "#6366F1",
+  "#8B5CF6",
+  "#EC4899",
+  "#EF4444",
+  "#F97316",
+  "#F59E0B",
+  "#14B8A6",
+  "#64748B"
+];
+
+const STORAGE_KEYS = {
+  DRAFT: "weekly_availability_draft_v1",
+  THEME: "weekly_availability_theme_v1",
+  GITHUB: "weekly_availability_gh_v1"
+};
+
+const DEFAULT_DATA = {
+  profile: {
+    title: "Weekly Availability",
+    subtitle: "Live schedule (8:00 AM – 5:50 PM)",
+    timezone: "auto"
+  },
+  settings: {
+    weekStart: "sun",
+    visibleDays: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
+    hideEditButton: false
+  },
+  slots: [
+    { id: "s1", start: "08:00", end: "09:30" },
+    { id: "s2", start: "09:40", end: "11:10" },
+    { id: "s3", start: "11:20", end: "12:50" },
+    { id: "s4", start: "13:00", end: "14:30" },
+    { id: "s5", start: "14:40", end: "16:10" },
+    { id: "s6", start: "16:20", end: "17:50" }
+  ],
+  statuses: [
+    {
+      id: "available",
+      label: "Available",
+      color: "#10B981",
+      meaning: "Open for meetings, quick calls, or drop-ins."
+    },
+    {
+      id: "focus",
+      label: "Deep Focus",
+      color: "#6366F1",
+      meaning: "Heads-down work — async messages welcome, reply later."
+    },
+    {
+      id: "tentative",
+      label: "Tentative",
+      color: "#F59E0B",
+      meaning: "Flexible window — reach out first to confirm."
+    },
+    {
+      id: "busy",
+      label: "Busy",
+      color: "#EF4444",
+      meaning: "Booked in sessions, classes, or meetings."
+    },
+    {
+      id: "away",
+      label: "Out / Off",
+      color: "#64748B",
+      meaning: "Away from desk or offline for this window."
+    }
+  ],
+  grid: {
+    sun: { s1: "focus", s2: "available", s3: "busy", s4: "available", s5: "focus", s6: "tentative" },
+    mon: { s1: "available", s2: "busy", s3: "busy", s4: "available", s5: "available", s6: "focus" },
+    tue: { s1: "focus", s2: "available", s3: "tentative", s4: "busy", s5: "available", s6: "away" },
+    wed: { s1: "available", s2: "busy", s3: "focus", s4: "available", s5: "tentative", s6: "available" },
+    thu: { s1: "focus", s2: "available", s3: "available", s4: "busy", s5: "busy", s6: "away" },
+    fri: { s1: "away", s2: "away", s3: "away", s4: "tentative", s5: "available", s6: "away" },
+    sat: { s1: "away", s2: "tentative", s3: "available", s4: "away", s5: "away", s6: "away" }
+  },
+  notes: {
+    "sun:s3": "Weekly sync",
+    "mon:s2": "Morning block",
+    "wed:s4": "Open office hours",
+    "thu:s4": "Project review"
+  },
+  updatedAt: new Date().toISOString()
+};
+
+const state = {
+  publishedData: null,
+  data: null,
+  hasDraft: false,
+  editMode: false,
+  spotlightStatusId: null,
+  activeBrushId: null, // status id or "__eraser__"
+  viewMode: "week", // "week" | "day"
+  selectedDayKey: DAY_META[new Date().getDay()].key,
+  isPainting: false,
+  popoverCell: null, // { dayKey, slotId, anchorEl }
+  toastTimer: null
+};
+
+const dom = {
+  profileTitle: document.getElementById("profileTitle"),
+  profileSubtitle: document.getElementById("profileSubtitle"),
+  weekRangePill: document.getElementById("weekRangePill"),
+  liveNowDot: document.getElementById("liveNowDot"),
+  liveNowText: document.getElementById("liveNowText"),
+  guideSwatchCluster: document.getElementById("guideSwatchCluster"),
+  colorGuideBtn: document.getElementById("colorGuideBtn"),
+  themeToggleBtn: document.getElementById("themeToggleBtn"),
+  editModeBtn: document.getElementById("editModeBtn"),
+  editModeLabel: document.getElementById("editModeLabel"),
+  editToolbar: document.getElementById("editToolbar"),
+  draftBadge: document.getElementById("draftBadge"),
+  settingsBtn: document.getElementById("settingsBtn"),
+  discardDraftBtn: document.getElementById("discardDraftBtn"),
+  publishBtn: document.getElementById("publishBtn"),
+  deckSubHint: document.getElementById("deckSubHint"),
+  clearFilterBtn: document.getElementById("clearFilterBtn"),
+  statusChips: document.getElementById("statusChips"),
+  weeklyBalanceBar: document.getElementById("weeklyBalanceBar"),
+  dayPickerBar: document.getElementById("dayPickerBar"),
+  scheduleGridWrap: document.getElementById("scheduleGridWrap"),
+  scheduleGrid: document.getElementById("scheduleGrid"),
+  dayFocusView: document.getElementById("dayFocusView"),
+  clockDisplay: document.getElementById("clockDisplay"),
+  updatedAtDisplay: document.getElementById("updatedAtDisplay"),
+  drawerBackdrop: document.getElementById("drawerBackdrop"),
+  colorGuideDrawer: document.getElementById("colorGuideDrawer"),
+  drawerSubtitle: document.getElementById("drawerSubtitle"),
+  drawerTotalHours: document.getElementById("drawerTotalHours"),
+  drawerBalanceBar: document.getElementById("drawerBalanceBar"),
+  drawerStatusList: document.getElementById("drawerStatusList"),
+  drawerTip: document.getElementById("drawerTip"),
+  addStatusBtn: document.getElementById("addStatusBtn"),
+  closeDrawerBtn: document.getElementById("closeDrawerBtn"),
+  cellPopover: document.getElementById("cellPopover"),
+  modalBackdrop: document.getElementById("modalBackdrop"),
+  appModal: document.getElementById("appModal"),
+  modalTitle: document.getElementById("modalTitle"),
+  closeModalBtn: document.getElementById("closeModalBtn"),
+  githubPublishForm: document.getElementById("githubPublishForm"),
+  ghRepo: document.getElementById("ghRepo"),
+  ghBranch: document.getElementById("ghBranch"),
+  ghPath: document.getElementById("ghPath"),
+  ghMessage: document.getElementById("ghMessage"),
+  ghToken: document.getElementById("ghToken"),
+  ghRemember: document.getElementById("ghRemember"),
+  ghStatusMsg: document.getElementById("ghStatusMsg"),
+  ghPushBtn: document.getElementById("ghPushBtn"),
+  clearGhCredsBtn: document.getElementById("clearGhCredsBtn"),
+  downloadJsonBtn: document.getElementById("downloadJsonBtn"),
+  copyJsonBtn: document.getElementById("copyJsonBtn"),
+  importJsonInput: document.getElementById("importJsonInput"),
+  jsonPreview: document.getElementById("jsonPreview"),
+  settingTitle: document.getElementById("settingTitle"),
+  settingSubtitle: document.getElementById("settingSubtitle"),
+  settingWeekStart: document.getElementById("settingWeekStart"),
+  visibleDaysCheckboxes: document.getElementById("visibleDaysCheckboxes"),
+  settingHideEdit: document.getElementById("settingHideEdit"),
+  clearAllCellsBtn: document.getElementById("clearAllCellsBtn"),
+  applySettingsBtn: document.getElementById("applySettingsBtn"),
+  toast: document.getElementById("toast")
+};
+
+/* ---------- Utilities ---------- */
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function parseMinutes(hhmm) {
+  const [h, m] = String(hhmm).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function formatTime12(hhmm) {
+  const mins = parseMinutes(hhmm);
+  const h24 = Math.floor(mins / 60);
+  const m = mins % 60;
+  const suffix = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
+}
+
+function formatHoursDecimal(totalMinutes) {
+  const hours = totalMinutes / 60;
+  return Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizeColor(hex) {
+  return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : "#64748B";
+}
+
+function getOrderedVisibleDays() {
+  const startKey = state.data.settings?.weekStart || "sun";
+  const startIdx = Math.max(0, DAY_META.findIndex((d) => d.key === startKey));
+  const visibleSet = new Set(
+    state.data.settings?.visibleDays?.length
+      ? state.data.settings.visibleDays
+      : DAY_META.map((d) => d.key)
+  );
+
+  const ordered = [];
+  for (let i = 0; i < 7; i++) {
+    const day = DAY_META[(startIdx + i) % 7];
+    if (visibleSet.has(day.key)) {
+      ordered.push(day);
+    }
+  }
+  return ordered.length ? ordered : [DAY_META[0]];
+}
+
+function getCurrentWeekDates() {
+  const now = new Date();
+  const todayIndex = now.getDay(); // 0=Sun..6=Sat
+  const startKey = state.data.settings?.weekStart || "sun";
+  const startIdx = Math.max(0, DAY_META.findIndex((d) => d.key === startKey));
+  const offsetToStart = (todayIndex - startIdx + 7) % 7;
+
+  const weekStartDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offsetToStart);
+  const dateByDayKey = {};
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(weekStartDate.getFullYear(), weekStartDate.getMonth(), weekStartDate.getDate() + i);
+    const key = DAY_META[(startIdx + i) % 7].key;
+    dateByDayKey[key] = d;
+  }
+
+  const weekEndDate = new Date(weekStartDate.getFullYear(), weekStartDate.getMonth(), weekStartDate.getDate() + 6);
+  return {
+    todayKey: DAY_META[todayIndex].key,
+    weekStartDate,
+    weekEndDate,
+    dateByDayKey
+  };
+}
+
+function formatWeekRange(startDate, endDate) {
+  const sameYear = startDate.getFullYear() === endDate.getFullYear();
+  const sameMonth = sameYear && startDate.getMonth() === endDate.getMonth();
+  const startMonth = startDate.toLocaleDateString(undefined, { month: "short" });
+  const endMonth = endDate.toLocaleDateString(undefined, { month: "short" });
+
+  if (sameMonth) {
+    return `${startMonth} ${startDate.getDate()} – ${endDate.getDate()}, ${endDate.getFullYear()}`;
+  }
+  if (sameYear) {
+    return `${startMonth} ${startDate.getDate()} – ${endMonth} ${endDate.getDate()}, ${endDate.getFullYear()}`;
+  }
+  return `${startMonth} ${startDate.getDate()}, ${startDate.getFullYear()} – ${endMonth} ${endDate.getDate()}, ${endDate.getFullYear()}`;
+}
+
+function getStatusById(id) {
+  if (!id) return null;
+  return state.data.statuses.find((s) => s.id === id) || null;
+}
+
+function getCellStatusId(dayKey, slotId) {
+  return state.data.grid?.[dayKey]?.[slotId] || null;
+}
+
+function setCellStatus(dayKey, slotId, statusId) {
+  if (!state.data.grid) state.data.grid = {};
+  if (!state.data.grid[dayKey]) state.data.grid[dayKey] = {};
+  if (statusId) {
+    state.data.grid[dayKey][slotId] = statusId;
+  } else {
+    delete state.data.grid[dayKey][slotId];
+  }
+  markDraftDirty();
+}
+
+function getCellNote(dayKey, slotId) {
+  return state.data.notes?.[`${dayKey}:${slotId}`] || "";
+}
+
+function setCellNote(dayKey, slotId, note) {
+  if (!state.data.notes) state.data.notes = {};
+  const key = `${dayKey}:${slotId}`;
+  const trimmed = note.trim();
+  if (trimmed) {
+    state.data.notes[key] = trimmed;
+  } else {
+    delete state.data.notes[key];
+  }
+  markDraftDirty();
+}
+
+function getLiveSlotInfo() {
+  const now = new Date();
+  const todayKey = DAY_META[now.getDay()].key;
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const slots = state.data.slots || [];
+
+  for (const slot of slots) {
+    const start = parseMinutes(slot.start);
+    const end = parseMinutes(slot.end);
+    if (nowMins >= start && nowMins < end) {
+      return { state: "active", todayKey, slot };
+    }
+  }
+
+  // Check if between slots (10-min break)
+  for (let i = 0; i < slots.length - 1; i++) {
+    const end = parseMinutes(slots[i].end);
+    const nextStart = parseMinutes(slots[i + 1].start);
+    if (nowMins >= end && nowMins < nextStart) {
+      return { state: "break", todayKey, nextSlot: slots[i + 1] };
+    }
+  }
+
+  return { state: "off", todayKey, slot: null };
+}
+
+function computeStatusStats() {
+  const visibleDays = getOrderedVisibleDays();
+  const counts = {};
+  const minutesByStatus = {};
+  let totalScheduledMinutes = 0;
+  let totalCells = visibleDays.length * state.data.slots.length;
+
+  for (const status of state.data.statuses) {
+    counts[status.id] = 0;
+    minutesByStatus[status.id] = 0;
+  }
+
+  for (const day of visibleDays) {
+    for (const slot of state.data.slots) {
+      const sid = getCellStatusId(day.key, slot.id);
+      if (sid && counts[sid] !== undefined) {
+        const dur = Math.max(0, parseMinutes(slot.end) - parseMinutes(slot.start));
+        counts[sid] += 1;
+        minutesByStatus[sid] += dur;
+        totalScheduledMinutes += dur;
+      }
+    }
+  }
+
+  return { counts, minutesByStatus, totalScheduledMinutes, totalCells };
+}
+
+function normalizeData(raw) {
+  const base = deepClone(DEFAULT_DATA);
+  if (!raw || typeof raw !== "object") return base;
+
+  return {
+    profile: { ...base.profile, ...(raw.profile || {}) },
+    settings: { ...base.settings, ...(raw.settings || {}) },
+    slots: Array.isArray(raw.slots) && raw.slots.length ? raw.slots : base.slots,
+    statuses: Array.isArray(raw.statuses) && raw.statuses.length ? raw.statuses : base.statuses,
+    grid: raw.grid && typeof raw.grid === "object" ? raw.grid : {},
+    notes: raw.notes && typeof raw.notes === "object" ? raw.notes : {},
+    updatedAt: raw.updatedAt || base.updatedAt
+  };
+}
+
+function markDraftDirty() {
+  state.data.updatedAt = new Date().toISOString();
+  state.hasDraft = true;
+  try {
+    localStorage.setItem(STORAGE_KEYS.DRAFT, JSON.stringify(state.data));
+  } catch {
+    // Ignore storage quota issues
+  }
+  updateDraftUI();
+}
+
+function clearDraft() {
+  state.hasDraft = false;
+  try {
+    localStorage.removeItem(STORAGE_KEYS.DRAFT);
+  } catch {
+    // Ignore
+  }
+  updateDraftUI();
+}
+
+function updateDraftUI() {
+  dom.draftBadge.hidden = !state.hasDraft;
+  dom.discardDraftBtn.hidden = !state.hasDraft;
+}
+
+function showToast(message) {
+  dom.toast.textContent = message;
+  dom.toast.hidden = false;
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => {
+    dom.toast.hidden = true;
+  }, 2800);
+}
+
+/* ---------- Theme ---------- */
+
+function initTheme() {
+  const saved = localStorage.getItem(STORAGE_KEYS.THEME);
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const theme = saved || (prefersDark ? "dark" : "light");
+  document.documentElement.setAttribute("data-theme", theme);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme");
+  const next = current === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  try {
+    localStorage.setItem(STORAGE_KEYS.THEME, next);
+  } catch {
+    // Ignore
+  }
+}
+
+/* ---------- Rendering ---------- */
+
+function renderAll() {
+  renderHeader();
+  renderStatusDeck();
+  renderSchedule();
+  if (!dom.colorGuideDrawer.hidden) {
+    renderColorGuideDrawer();
+  }
+  updateDraftUI();
+}
+
+function renderHeader() {
+  const { weekStartDate, weekEndDate } = getCurrentWeekDates();
+
+  dom.profileTitle.textContent = state.data.profile.title || "Weekly Availability";
+  dom.profileSubtitle.textContent = state.data.profile.subtitle || "";
+  document.title = state.data.profile.title || "Weekly Availability";
+  dom.weekRangePill.textContent = formatWeekRange(weekStartDate, weekEndDate);
+
+  // Swatch preview cluster inside Color Guide button
+  dom.guideSwatchCluster.innerHTML = state.data.statuses
+    .slice(0, 4)
+    .map((s) => `<span style="background:${sanitizeColor(s.color)}"></span>`)
+    .join("");
+
+  // Edit button visibility
+  const hideBtn = Boolean(state.data.settings?.hideEditButton) && !state.editMode;
+  dom.editModeBtn.hidden = hideBtn;
+  dom.editModeLabel.textContent = state.editMode ? "Done Editing" : "Update";
+  dom.editToolbar.hidden = !state.editMode;
+  document.body.classList.toggle("is-editing", state.editMode);
+
+  // Updated timestamp
+  if (state.data.updatedAt) {
+    const dt = new Date(state.data.updatedAt);
+    if (!Number.isNaN(dt.getTime())) {
+      dom.updatedAtDisplay.textContent = `Updated ${dt.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric"
+      })}, ${dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+    }
+  }
+
+  renderLiveClockAndStatus();
+}
+
+function renderLiveClockAndStatus() {
+  const now = new Date();
+  dom.clockDisplay.textContent = now.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit"
+  });
+
+  const live = getLiveSlotInfo();
+  const visibleDays = getOrderedVisibleDays();
+  const isTodayVisible = visibleDays.some((d) => d.key === live.todayKey);
+
+  if (live.state === "active" && isTodayVisible) {
+    const statusId = getCellStatusId(live.todayKey, live.slot.id);
+    const status = getStatusById(statusId);
+    const color = status ? sanitizeColor(status.color) : "#94A3B8";
+    dom.liveNowDot.style.background = color;
+    dom.liveNowDot.classList.add("pulsing");
+    dom.liveNowText.textContent = status
+      ? `Now: ${status.label} (${formatTime12(live.slot.start)} – ${formatTime12(live.slot.end)})`
+      : `Now: Unset (${formatTime12(live.slot.start)} – ${formatTime12(live.slot.end)})`;
+  } else if (live.state === "break" && isTodayVisible) {
+    dom.liveNowDot.style.background = "#3B82F6";
+    dom.liveNowDot.classList.add("pulsing");
+    dom.liveNowText.textContent = `Break · Next window at ${formatTime12(live.nextSlot.start)}`;
+  } else {
+    dom.liveNowDot.style.background = "#71717A";
+    dom.liveNowDot.classList.remove("pulsing");
+    const first = state.data.slots[0];
+    const last = state.data.slots[state.data.slots.length - 1];
+    dom.liveNowText.textContent =
+      first && last
+        ? `Off-hours · Windows ${formatTime12(first.start)} – ${formatTime12(last.end)}`
+        : "Off-hours";
+  }
+}
+
+function renderBalanceBar(containerEl, stats) {
+  const segments = state.data.statuses
+    .filter((s) => stats.minutesByStatus[s.id] > 0)
+    .map((s) => {
+      const pct = stats.totalScheduledMinutes
+        ? (stats.minutesByStatus[s.id] / stats.totalScheduledMinutes) * 100
+        : 0;
+      const dimmed = state.spotlightStatusId && state.spotlightStatusId !== s.id ? "opacity:0.25;" : "";
+      return `<div class="balance-seg" style="width:${pct.toFixed(2)}%;background:${sanitizeColor(
+        s.color
+      )};${dimmed}" title="${escapeHtml(s.label)}: ${formatHoursDecimal(stats.minutesByStatus[s.id])}"></div>`;
+    })
+    .join("");
+
+  containerEl.innerHTML = segments;
+}
+
+function renderStatusDeck() {
+  const stats = computeStatusStats();
+  const isEditing = state.editMode;
+
+  dom.deckSubHint.textContent = isEditing
+    ? "Pick a brush (or press 1–9), then click or drag across the grid"
+    : state.spotlightStatusId
+      ? "Showing matching windows — click again or press Esc to clear"
+      : "Hover for meaning · Click a color to spotlight matching windows";
+
+  dom.clearFilterBtn.hidden = isEditing || !state.spotlightStatusId;
+
+  const chipsHtml = state.data.statuses
+    .map((s, idx) => {
+      const count = stats.counts[s.id] || 0;
+      const color = sanitizeColor(s.color);
+      const isActive = isEditing
+        ? state.activeBrushId === s.id
+        : state.spotlightStatusId === s.id;
+      const isDimmed = !isEditing && state.spotlightStatusId && state.spotlightStatusId !== s.id;
+      const keyHint = isEditing && idx < 9 ? `<span class="chip-key">${idx + 1}</span>` : "";
+
+      return `
+        <button
+          type="button"
+          class="status-chip ${isActive ? "is-active" : ""} ${isDimmed ? "is-dimmed" : ""}"
+          style="--chip-color:${color}"
+          data-status-id="${escapeHtml(s.id)}"
+          data-meaning="${escapeHtml(s.meaning || s.label)}"
+          aria-pressed="${isActive ? "true" : "false"}"
+        >
+          <span class="chip-swatch" aria-hidden="true"></span>
+          <span>${escapeHtml(s.label)}</span>
+          <span class="chip-count">${count}</span>
+          ${keyHint}
+        </button>
+      `;
+    })
+    .join("");
+
+  const eraserHtml = isEditing
+    ? `
+      <button
+        type="button"
+        class="status-chip eraser-chip ${state.activeBrushId === "__eraser__" ? "is-active" : ""}"
+        data-status-id="__eraser__"
+        data-meaning="Clear status from clicked or dragged cells"
+        aria-pressed="${state.activeBrushId === "__eraser__" ? "true" : "false"}"
+      >
+        <span>Clear</span>
+        <span class="chip-key">0</span>
+      </button>
+    `
+    : "";
+
+  dom.statusChips.innerHTML = chipsHtml + eraserHtml;
+  renderBalanceBar(dom.weeklyBalanceBar, stats);
+}
+
+function renderSchedule() {
+  const visibleDays = getOrderedVisibleDays();
+  if (!visibleDays.some((d) => d.key === state.selectedDayKey)) {
+    state.selectedDayKey = visibleDays[0].key;
+  }
+
+  // View toggle visibility
+  document.querySelectorAll(".view-tab").forEach((btn) => {
+    const active = btn.dataset.view === state.viewMode;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+
+  if (state.viewMode === "day") {
+    dom.scheduleGridWrap.hidden = true;
+    dom.dayPickerBar.hidden = false;
+    dom.dayFocusView.hidden = false;
+    renderDayFocusView(visibleDays);
+  } else {
+    dom.scheduleGridWrap.hidden = false;
+    dom.dayPickerBar.hidden = true;
+    dom.dayFocusView.hidden = true;
+    renderWeekGrid(visibleDays);
+  }
+}
+
+function renderWeekGrid(visibleDays) {
+  const { todayKey, dateByDayKey } = getCurrentWeekDates();
+  const live = getLiveSlotInfo();
+  const slots = state.data.slots;
+
+  dom.scheduleGrid.style.setProperty("--day-count", String(visibleDays.length));
+
+  const parts = [];
+
+  // Corner Header
+  parts.push(`<div class="grid-corner" role="columnheader" aria-hidden="true"></div>`);
+
+  // Day Headers
+  visibleDays.forEach((day, idx) => {
+    const d = dateByDayKey[day.key];
+    const isToday = day.key === todayKey;
+    const dateLabel = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    parts.push(`
+      <div class="day-header ${isToday ? "is-today" : ""}" role="columnheader">
+        <div class="day-header-top">
+          <span class="day-name">${day.full}</span>
+          ${isToday ? `<span class="today-tag">Today</span>` : ""}
+        </div>
+        <span class="day-date">${dateLabel}</span>
+      </div>
+    `);
+  });
+
+  // Rows
+  slots.forEach((slot, rowIdx) => {
+    const isLastRow = rowIdx === slots.length - 1;
+    const isCurrentRow = live.state === "active" && live.slot.id === slot.id;
+
+    parts.push(`
+      <div class="time-cell ${isCurrentRow ? "is-current-row" : ""} ${isLastRow ? "last-row" : ""}" role="rowheader">
+        <div class="time-range">
+          <span>${formatTime12(slot.start)}</span>
+          <span class="time-end">${formatTime12(slot.end)}</span>
+        </div>
+      </div>
+    `);
+
+    visibleDays.forEach((day, colIdx) => {
+      const isLastCol = colIdx === visibleDays.length - 1;
+      const isToday = day.key === todayKey;
+      const isLiveNow = isToday && isCurrentRow;
+      const statusId = getCellStatusId(day.key, slot.id);
+      const status = getStatusById(statusId);
+      const note = getCellNote(day.key, slot.id);
+      const color = status ? sanitizeColor(status.color) : "transparent";
+
+      const isDimmed = !state.editMode && state.spotlightStatusId && statusId !== state.spotlightStatusId;
+      const isSpotlight = !state.editMode && state.spotlightStatusId && statusId === state.spotlightStatusId;
+
+      parts.push(`
+        <div class="slot-cell-wrap ${isToday ? "is-today-col" : ""} ${isLastCol ? "last-col" : ""} ${isLastRow ? "last-row" : ""}" role="gridcell">
+          <div
+            class="slot-cell ${status ? "has-status" : ""} ${isLiveNow ? "is-live-now" : ""} ${isDimmed ? "is-dimmed" : ""} ${isSpotlight ? "is-spotlight" : ""}"
+            style="--cell-color:${color}"
+            tabindex="0"
+            data-day="${day.key}"
+            data-slot="${slot.id}"
+            aria-label="${escapeHtml(`${day.full} ${formatTime12(slot.start)} to ${formatTime12(slot.end)}: ${status ? status.label : "Unset"}${note ? `, ${note}` : ""}`)}"
+          >
+            <div class="slot-top">
+              <div class="slot-status-row">
+                ${status ? `<span class="slot-dot" aria-hidden="true"></span>` : ""}
+                <span class="${status ? "slot-label" : "slot-empty-label"}">${escapeHtml(
+                  status ? status.label : state.editMode ? "Click to set" : "Unset"
+                )}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:4px;">
+                ${isLiveNow ? `<span class="slot-live-tag">NOW</span>` : ""}
+                ${
+                  state.editMode
+                    ? `<button type="button" class="slot-menu-btn" data-menu-cell="true" aria-label="Open swatch menu and note" title="Color & note menu">•••</button>`
+                    : ""
+                }
+              </div>
+            </div>
+            ${note ? `<div class="slot-note">${escapeHtml(note)}</div>` : ""}
+          </div>
+        </div>
+      `);
+    });
+  });
+
+  dom.scheduleGrid.innerHTML = parts.join("");
+}
+
+function renderDayFocusView(visibleDays) {
+  const { todayKey, dateByDayKey } = getCurrentWeekDates();
+  const live = getLiveSlotInfo();
+
+  dom.dayPickerBar.innerHTML = visibleDays
+    .map((day) => {
+      const d = dateByDayKey[day.key];
+      const active = day.key === state.selectedDayKey;
+      const isToday = day.key === todayKey;
+      return `
+        <button type="button" class="day-pill ${active ? "active" : ""} ${isToday ? "is-today" : ""}" data-select-day="${day.key}">
+          <span class="day-pill-name">${day.short}</span>
+          <span class="day-pill-date">${d.getDate()}</span>
+        </button>
+      `;
+    })
+    .join("");
+
+  const dayKey = state.selectedDayKey;
+  dom.dayFocusView.innerHTML = state.data.slots
+    .map((slot) => {
+      const statusId = getCellStatusId(dayKey, slot.id);
+      const status = getStatusById(statusId);
+      const note = getCellNote(dayKey, slot.id);
+      const color = status ? sanitizeColor(status.color) : "transparent";
+      const isLiveNow = dayKey === todayKey && live.state === "active" && live.slot.id === slot.id;
+      const isDimmed = !state.editMode && state.spotlightStatusId && statusId !== state.spotlightStatusId;
+
+      return `
+        <div
+          class="day-slot-card ${status ? "has-status" : ""} ${isLiveNow ? "is-live-now" : ""} ${isDimmed ? "is-dimmed" : ""}"
+          style="--cell-color:${color}"
+          tabindex="0"
+          data-day="${dayKey}"
+          data-slot="${slot.id}"
+        >
+          <div class="day-card-left">
+            <div class="day-card-time">${formatTime12(slot.start)} – ${formatTime12(slot.end)}</div>
+            <div class="day-card-meaning">
+              ${escapeHtml(note || (status ? status.meaning : "No status set for this window"))}
+            </div>
+          </div>
+          <div class="day-card-right">
+            ${isLiveNow ? `<span class="slot-live-tag">NOW</span>` : ""}
+            <span class="status-pill-inline">
+              ${status ? `<span class="slot-dot" style="background:${color}"></span>` : ""}
+              <span>${escapeHtml(status ? status.label : "Unset")}</span>
+            </span>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+/* ---------- Creative Color Guide Drawer ---------- */
+
+function openColorGuide() {
+  dom.drawerBackdrop.hidden = false;
+  dom.colorGuideDrawer.hidden = false;
+  dom.colorGuideBtn.setAttribute("aria-expanded", "true");
+  renderColorGuideDrawer();
+}
+
+function closeColorGuide() {
+  dom.drawerBackdrop.hidden = true;
+  dom.colorGuideDrawer.hidden = true;
+  dom.colorGuideBtn.setAttribute("aria-expanded", "false");
+}
+
+function renderColorGuideDrawer() {
+  const stats = computeStatusStats();
+  const isEditing = state.editMode;
+
+  dom.drawerSubtitle.textContent = isEditing
+    ? "Customize colors, labels, and meanings — changes update the grid live"
+    : "What each color represents across the week";
+  dom.drawerTotalHours.textContent = `${formatHoursDecimal(stats.totalScheduledMinutes)} scheduled`;
+  dom.addStatusBtn.hidden = !isEditing;
+  dom.drawerTip.textContent = isEditing
+    ? "Changes are saved to your local draft automatically. Click Save & Publish when ready."
+    : "Tip: Click any color card to spotlight matching windows across the week.";
+
+  renderBalanceBar(dom.drawerBalanceBar, stats);
+
+  dom.drawerStatusList.innerHTML = state.data.statuses
+    .map((s) => {
+      const color = sanitizeColor(s.color);
+      const count = stats.counts[s.id] || 0;
+      const hrs = formatHoursDecimal(stats.minutesByStatus[s.id] || 0);
+      const isActive = !isEditing && state.spotlightStatusId === s.id;
+
+      if (!isEditing) {
+        return `
+          <div class="guide-card clickable ${isActive ? "is-active" : ""}" style="--card-color:${color}" data-guide-spotlight="${escapeHtml(s.id)}" tabindex="0" role="button">
+            <div class="guide-card-top">
+              <div class="guide-card-title-row">
+                <span class="guide-swatch-lg" aria-hidden="true"></span>
+                <span class="guide-card-name">${escapeHtml(s.label)}</span>
+              </div>
+              <span class="guide-card-stats">${count} slots · ${hrs}</span>
+            </div>
+            <p class="guide-card-meaning">${escapeHtml(s.meaning || "No description provided.")}</p>
+          </div>
+        `;
+      }
+
+      const presetsHtml = COLOR_PRESETS.map(
+        (preset) => `
+          <button
+            type="button"
+            class="preset-dot ${preset.toLowerCase() === color.toLowerCase() ? "selected" : ""}"
+            style="background:${preset}"
+            data-preset-status="${escapeHtml(s.id)}"
+            data-preset-color="${preset}"
+            aria-label="Set color to ${preset}"
+          ></button>
+        `
+      ).join("");
+
+      return `
+        <div class="guide-card" style="--card-color:${color}" data-edit-status="${escapeHtml(s.id)}">
+          <div class="guide-edit-row">
+            <input
+              type="color"
+              class="color-picker-btn"
+              value="${color}"
+              data-field="color"
+              data-status-id="${escapeHtml(s.id)}"
+              aria-label="Pick custom color for ${escapeHtml(s.label)}"
+            />
+            <input
+              type="text"
+              class="input-inline"
+              value="${escapeHtml(s.label)}"
+              placeholder="Status name"
+              data-field="label"
+              data-status-id="${escapeHtml(s.id)}"
+            />
+            ${
+              state.data.statuses.length > 1
+                ? `<button type="button" class="btn btn-danger-soft btn-xs" data-delete-status="${escapeHtml(s.id)}" title="Remove status">Remove</button>`
+                : ""
+            }
+          </div>
+          <div class="preset-swatches">${presetsHtml}</div>
+          <input
+            type="text"
+            class="input-inline"
+            value="${escapeHtml(s.meaning || "")}"
+            placeholder="Describe what this color means for visitors…"
+            data-field="meaning"
+            data-status-id="${escapeHtml(s.id)}"
+          />
+          <div class="guide-card-stats">${count} slots · ${hrs} this week</div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+/* ---------- Contextual Floating Cell Popover ---------- */
+
+function openCellPopover(dayKey, slotId, anchorEl) {
+  const day = DAY_META.find((d) => d.key === dayKey);
+  const slot = state.data.slots.find((s) => s.id === slotId);
+  if (!day || !slot) return;
+
+  const { dateByDayKey } = getCurrentWeekDates();
+  const dateStr = dateByDayKey[dayKey].toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const statusId = getCellStatusId(dayKey, slotId);
+  const status = getStatusById(statusId);
+  const note = getCellNote(dayKey, slotId);
+
+  state.popoverCell = { dayKey, slotId, anchorEl };
+
+  if (!state.editMode) {
+    const color = status ? sanitizeColor(status.color) : "#64748B";
+    dom.cellPopover.innerHTML = `
+      <div class="popover-head">
+        <div>
+          <div class="popover-day">${day.full}, ${dateStr}</div>
+          <div class="popover-time">${formatTime12(slot.start)} – ${formatTime12(slot.end)}</div>
+        </div>
+        <button type="button" class="btn btn-icon btn-sm" data-close-popover aria-label="Close">✕</button>
+      </div>
+      <div class="popover-status-banner" style="--card-color:${color}">
+        <div class="popover-status-title">
+          <span class="slot-dot" style="background:${color}"></span>
+          <span>${escapeHtml(status ? status.label : "Unset")}</span>
+        </div>
+        <p class="popover-status-meaning">${escapeHtml(
+          status ? status.meaning : "No availability status has been set for this window yet."
+        )}</p>
+      </div>
+      ${note ? `<div class="popover-note-box"><strong>Note:</strong> ${escapeHtml(note)}</div>` : ""}
+    `;
+  } else {
+    const swatchesHtml = state.data.statuses
+      .map((s) => {
+        const color = sanitizeColor(s.color);
+        const selected = s.id === statusId;
+        return `
+          <button
+            type="button"
+            class="pop-swatch-btn ${selected ? "selected" : ""}"
+            style="--chip-color:${color}"
+            data-pop-set-status="${escapeHtml(s.id)}"
+          >
+            <span class="chip-swatch"></span>
+            <span>${escapeHtml(s.label)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    dom.cellPopover.innerHTML = `
+      <div class="popover-head">
+        <div>
+          <div class="popover-day">${day.full}, ${dateStr}</div>
+          <div class="popover-time">${formatTime12(slot.start)} – ${formatTime12(slot.end)}</div>
+        </div>
+        <button type="button" class="btn btn-icon btn-sm" data-close-popover aria-label="Close">✕</button>
+      </div>
+      <div class="popover-swatches">
+        ${swatchesHtml}
+        <button type="button" class="pop-swatch-btn ${!statusId ? "selected" : ""}" data-pop-set-status="">
+          <span>Clear slot</span>
+        </button>
+      </div>
+      <label class="field">
+        <span>Optional note (e.g., Room 402, Zoom)</span>
+        <input type="text" id="popoverNoteInput" value="${escapeHtml(note)}" placeholder="Add a short note…" maxlength="80" />
+      </label>
+    `;
+  }
+
+  dom.cellPopover.hidden = false;
+  positionPopover(anchorEl);
+
+  const noteInput = document.getElementById("popoverNoteInput");
+  if (noteInput) {
+    noteInput.addEventListener("input", (e) => {
+      setCellNote(dayKey, slotId, e.target.value);
+      renderSchedule();
+    });
+  }
+}
+
+function positionPopover(anchorEl) {
+  const rect = anchorEl.getBoundingClientRect();
+  const popRect = dom.cellPopover.getBoundingClientRect();
+  const pad = 12;
+
+  let left = rect.right + 10;
+  if (left + popRect.width > window.innerWidth - pad) {
+    left = rect.left - popRect.width - 10;
+  }
+  if (left < pad) {
+    left = Math.max(pad, Math.min(rect.left, window.innerWidth - popRect.width - pad));
+  }
+
+  let top = rect.top;
+  if (top + popRect.height > window.innerHeight - pad) {
+    top = window.innerHeight - popRect.height - pad;
+  }
+  top = Math.max(pad, top);
+
+  dom.cellPopover.style.left = `${left}px`;
+  dom.cellPopover.style.top = `${top}px`;
+}
+
+function closeCellPopover() {
+  dom.cellPopover.hidden = true;
+  state.popoverCell = null;
+}
+
+/* ---------- Modal (Publish, Export/Import, Settings) ---------- */
+
+function openModal(initialTab = "github") {
+  closeCellPopover();
+  dom.modalBackdrop.hidden = false;
+  dom.appModal.hidden = false;
+  switchModalTab(initialTab);
+  populateModalFields();
+}
+
+function closeModal() {
+  dom.modalBackdrop.hidden = true;
+  dom.appModal.hidden = true;
+  dom.ghStatusMsg.hidden = true;
+}
+
+function switchModalTab(tabName) {
+  document.querySelectorAll(".modal-tab").forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+
+  ["github", "export", "settings"].forEach((name) => {
+    const panel = document.getElementById(`tab-${name}`);
+    if (panel) panel.hidden = name !== tabName;
+  });
+
+  if (tabName === "export") {
+    dom.jsonPreview.value = JSON.stringify(state.data, null, 2);
+  }
+}
+
+function guessGitHubRepoFromLocation() {
+  const host = window.location.hostname || "";
+  if (host.endsWith(".github.io")) {
+    const owner = host.replace(".github.io", "");
+    const seg = window.location.pathname.split("/").filter(Boolean)[0];
+    return seg ? `${owner}/${seg}` : `${owner}/${owner}.github.io`;
+  }
+  return "";
+}
+
+function populateModalFields() {
+  // GitHub saved config
+  let savedGh = {};
+  try {
+    savedGh = JSON.parse(localStorage.getItem(STORAGE_KEYS.GITHUB) || "{}");
+  } catch {
+    savedGh = {};
+  }
+
+  dom.ghRepo.value = savedGh.repo || guessGitHubRepoFromLocation();
+  dom.ghBranch.value = savedGh.branch || "main";
+  dom.ghPath.value = savedGh.path || "schedule.json";
+  dom.ghToken.value = savedGh.token || "";
+  dom.jsonPreview.value = JSON.stringify(state.data, null, 2);
+
+  // Settings tab
+  dom.settingTitle.value = state.data.profile.title || "";
+  dom.settingSubtitle.value = state.data.profile.subtitle || "";
+  dom.settingWeekStart.value = state.data.settings.weekStart || "sun";
+  dom.settingHideEdit.checked = Boolean(state.data.settings.hideEditButton);
+
+  const visibleSet = new Set(state.data.settings.visibleDays || DAY_META.map((d) => d.key));
+  dom.visibleDaysCheckboxes.innerHTML = DAY_META.map(
+    (d) => `
+      <label class="day-toggle-pill">
+        <input type="checkbox" value="${d.key}" ${visibleSet.has(d.key) ? "checked" : ""} />
+        <span>${d.short}</span>
+      </label>
+    `
+  ).join("");
+}
+
+function encodeBase64Utf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+async function handleGitHubPublish(e) {
+  e.preventDefault();
+  const repo = dom.ghRepo.value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/$/, "");
+  const branch = dom.ghBranch.value.trim() || "main";
+  const filePath = dom.ghPath.value.trim().replace(/^\/+/, "") || "schedule.json";
+  const message = dom.ghMessage.value.trim() || "Update weekly availability";
+  const token = dom.ghToken.value.trim();
+
+  if (!repo.includes("/") || !token) {
+    showGhStatus("Please enter a valid owner/repo and GitHub token.", "error");
+    return;
+  }
+
+  if (dom.ghRemember.checked) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.GITHUB, JSON.stringify({ repo, branch, path: filePath, token }));
+    } catch {
+      // Ignore
+    }
+  } else {
+    localStorage.removeItem(STORAGE_KEYS.GITHUB);
+  }
+
+  dom.ghPushBtn.disabled = true;
+  dom.ghPushBtn.textContent = "Publishing…";
+  dom.ghStatusMsg.hidden = true;
+
+  try {
+    const apiBase = `https://api.github.com/repos/${repo}/contents/${filePath}`;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28"
+    };
+
+    // Fetch existing SHA if present
+    let sha = undefined;
+    const getRes = await fetch(`${apiBase}?ref=${encodeURIComponent(branch)}`, { headers });
+    if (getRes.ok) {
+      const existing = await getRes.json();
+      sha = existing.sha;
+    } else if (getRes.status !== 404) {
+      const errJson = await getRes.json().catch(() => ({}));
+      throw new Error(errJson.message || `GitHub returned ${getRes.status}`);
+    }
+
+    state.data.updatedAt = new Date().toISOString();
+    const payloadStr = JSON.stringify(state.data, null, 2) + "\n";
+
+    const putRes = await fetch(apiBase, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message,
+        content: encodeBase64Utf8(payloadStr),
+        branch,
+        ...(sha ? { sha } : {})
+      })
+    });
+
+    if (!putRes.ok) {
+      const errJson = await putRes.json().catch(() => ({}));
+      throw new Error(errJson.message || `Publish failed (${putRes.status})`);
+    }
+
+    state.publishedData = deepClone(state.data);
+    clearDraft();
+    renderAll();
+    showGhStatus("Published to GitHub! Your GitHub Pages site will update within ~30 seconds.", "success");
+    showToast("Schedule published to GitHub");
+  } catch (err) {
+    showGhStatus(`Error: ${err.message}`, "error");
+  } finally {
+    dom.ghPushBtn.disabled = false;
+    dom.ghPushBtn.textContent = "Commit & Publish Live";
+  }
+}
+
+function showGhStatus(text, type) {
+  dom.ghStatusMsg.textContent = text;
+  dom.ghStatusMsg.className = `status-banner ${type}`;
+  dom.ghStatusMsg.hidden = false;
+}
+
+/* ---------- Edit Mode & Interactions ---------- */
+
+function setEditMode(enabled) {
+  state.editMode = enabled;
+  closeCellPopover();
+  if (enabled) {
+    state.spotlightStatusId = null;
+    if (!state.activeBrushId && state.data.statuses[0]) {
+      state.activeBrushId = state.data.statuses[0].id;
+    }
+  }
+  renderAll();
+}
+
+function applyBrushToCell(dayKey, slotId) {
+  if (!state.editMode) return;
+  const target = state.activeBrushId === "__eraser__" ? null : state.activeBrushId;
+  if (getCellStatusId(dayKey, slotId) === target) return;
+  setCellStatus(dayKey, slotId, target);
+  renderStatusDeck();
+  renderSchedule();
+  renderLiveClockAndStatus();
+}
+
+function bindEvents() {
+  // Header controls
+  dom.themeToggleBtn.addEventListener("click", toggleTheme);
+  dom.colorGuideBtn.addEventListener("click", () => {
+    if (dom.colorGuideDrawer.hidden) openColorGuide();
+    else closeColorGuide();
+  });
+  dom.closeDrawerBtn.addEventListener("click", closeColorGuide);
+  dom.drawerBackdrop.addEventListener("click", closeColorGuide);
+
+  dom.editModeBtn.addEventListener("click", () => setEditMode(!state.editMode));
+  dom.publishBtn.addEventListener("click", () => openModal("github"));
+  dom.settingsBtn.addEventListener("click", () => openModal("settings"));
+  dom.discardDraftBtn.addEventListener("click", () => {
+    if (!confirm("Reset your unsaved draft back to the published schedule?")) return;
+    state.data = deepClone(state.publishedData);
+    clearDraft();
+    renderAll();
+    showToast("Draft reset to published schedule");
+  });
+
+  // View Switcher (Week / Day)
+  document.querySelectorAll(".view-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      state.viewMode = tab.dataset.view;
+      closeCellPopover();
+      renderSchedule();
+    });
+  });
+
+  // Clear Spotlight
+  dom.clearFilterBtn.addEventListener("click", () => {
+    state.spotlightStatusId = null;
+    renderStatusDeck();
+    renderSchedule();
+  });
+
+  // Status Chips (Spotlight in View Mode, Brush selection in Edit Mode)
+  dom.statusChips.addEventListener("click", (e) => {
+    const chip = e.target.closest(".status-chip");
+    if (!chip) return;
+    const sid = chip.dataset.statusId;
+
+    if (state.editMode) {
+      state.activeBrushId = sid;
+      renderStatusDeck();
+    } else {
+      state.spotlightStatusId = state.spotlightStatusId === sid ? null : sid;
+      renderStatusDeck();
+      renderSchedule();
+    }
+  });
+
+  // Day Picker Bar
+  dom.dayPickerBar.addEventListener("click", (e) => {
+    const pill = e.target.closest("[data-select-day]");
+    if (!pill) return;
+    state.selectedDayKey = pill.dataset.selectDay;
+    closeCellPopover();
+    renderDayFocusView(getOrderedVisibleDays());
+  });
+
+  // Grid Cell Interactions (Click, Drag-to-Paint, Right-click, Menu button)
+  dom.scheduleGrid.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    const menuBtn = e.target.closest("[data-menu-cell]");
+    const cell = e.target.closest(".slot-cell");
+    if (!cell) return;
+
+    if (menuBtn) {
+      e.stopPropagation();
+      openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
+      return;
+    }
+
+    if (state.editMode) {
+      e.preventDefault();
+      closeCellPopover();
+      state.isPainting = true;
+      applyBrushToCell(cell.dataset.day, cell.dataset.slot);
+    } else {
+      openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
+    }
+  });
+
+  dom.scheduleGrid.addEventListener("mouseover", (e) => {
+    if (!state.isPainting || !state.editMode) return;
+    const cell = e.target.closest(".slot-cell");
+    if (!cell) return;
+    applyBrushToCell(cell.dataset.day, cell.dataset.slot);
+  });
+
+  window.addEventListener("mouseup", () => {
+    state.isPainting = false;
+  });
+
+  dom.scheduleGrid.addEventListener("contextmenu", (e) => {
+    const cell = e.target.closest(".slot-cell");
+    if (!cell) return;
+    e.preventDefault();
+    openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
+  });
+
+  dom.scheduleGrid.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const menuBtn = e.target.closest("[data-menu-cell]");
+    const cell = e.target.closest(".slot-cell");
+    if (!cell) return;
+    e.preventDefault();
+    if (menuBtn) {
+      openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
+      return;
+    }
+    if (state.editMode) {
+      applyBrushToCell(cell.dataset.day, cell.dataset.slot);
+    } else {
+      openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
+    }
+  });
+
+  // Day Focus View Clicks
+  dom.dayFocusView.addEventListener("click", (e) => {
+    const card = e.target.closest(".day-slot-card");
+    if (!card) return;
+    openCellPopover(card.dataset.day, card.dataset.slot, card);
+  });
+
+  // Cell Popover Clicks
+  dom.cellPopover.addEventListener("click", (e) => {
+    if (e.target.closest("[data-close-popover]")) {
+      closeCellPopover();
+      return;
+    }
+    const swatchBtn = e.target.closest("[data-pop-set-status]");
+    if (swatchBtn && state.popoverCell) {
+      const nextStatus = swatchBtn.dataset.popSetStatus || null;
+      const { dayKey, slotId, anchorEl } = state.popoverCell;
+      setCellStatus(dayKey, slotId, nextStatus);
+      renderAll();
+      // Re-highlight selection inside open popover
+      const updatedAnchor =
+        document.querySelector(`[data-day="${dayKey}"][data-slot="${slotId}"]`) || anchorEl;
+      openCellPopover(dayKey, slotId, updatedAnchor);
+    }
+  });
+
+  // Close popover when clicking outside
+  document.addEventListener("mousedown", (e) => {
+    if (dom.cellPopover.hidden) return;
+    if (dom.cellPopover.contains(e.target)) return;
+    if (e.target.closest(".slot-cell") || e.target.closest(".day-slot-card")) return;
+    closeCellPopover();
+  });
+
+  // Color Guide Drawer Interactions
+  dom.drawerStatusList.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const spotlightCard = e.target.closest("[data-guide-spotlight]");
+    if (spotlightCard && !state.editMode) {
+      e.preventDefault();
+      const sid = spotlightCard.dataset.guideSpotlight;
+      state.spotlightStatusId = state.spotlightStatusId === sid ? null : sid;
+      renderAll();
+    }
+  });
+
+  dom.drawerStatusList.addEventListener("click", (e) => {
+    // Spotlight in View Mode
+    const spotlightCard = e.target.closest("[data-guide-spotlight]");
+    if (spotlightCard && !state.editMode) {
+      const sid = spotlightCard.dataset.guideSpotlight;
+      state.spotlightStatusId = state.spotlightStatusId === sid ? null : sid;
+      renderAll();
+      return;
+    }
+
+    // Preset color swatch in Edit Mode
+    const presetBtn = e.target.closest("[data-preset-color]");
+    if (presetBtn && state.editMode) {
+      const status = getStatusById(presetBtn.dataset.presetStatus);
+      if (status) {
+        status.color = presetBtn.dataset.presetColor;
+        markDraftDirty();
+        renderAll();
+      }
+      return;
+    }
+
+    // Delete status in Edit Mode
+    const delBtn = e.target.closest("[data-delete-status]");
+    if (delBtn && state.editMode && state.data.statuses.length > 1) {
+      const sid = delBtn.dataset.deleteStatus;
+      state.data.statuses = state.data.statuses.filter((s) => s.id !== sid);
+      // Clean references in grid
+      for (const dKey of Object.keys(state.data.grid || {})) {
+        for (const sKey of Object.keys(state.data.grid[dKey] || {})) {
+          if (state.data.grid[dKey][sKey] === sid) {
+            delete state.data.grid[dKey][sKey];
+          }
+        }
+      }
+      if (state.activeBrushId === sid) {
+        state.activeBrushId = state.data.statuses[0]?.id || null;
+      }
+      markDraftDirty();
+      renderAll();
+    }
+  });
+
+  dom.drawerStatusList.addEventListener("input", (e) => {
+    const field = e.target.dataset.field;
+    const sid = e.target.dataset.statusId;
+    if (!field || !sid) return;
+    const status = getStatusById(sid);
+    if (!status) return;
+
+    status[field] = e.target.value;
+    markDraftDirty();
+
+    // Update UI without stealing focus from text inputs inside drawer
+    renderHeader();
+    renderStatusDeck();
+    renderSchedule();
+    if (field === "color") {
+      const card = e.target.closest(".guide-card");
+      if (card) card.style.setProperty("--card-color", sanitizeColor(status.color));
+      renderBalanceBar(dom.drawerBalanceBar, computeStatusStats());
+    }
+  });
+
+  dom.addStatusBtn.addEventListener("click", () => {
+    const id = `status_${Date.now().toString(36)}`;
+    const color = COLOR_PRESETS[state.data.statuses.length % COLOR_PRESETS.length];
+    state.data.statuses.push({
+      id,
+      label: "Custom Status",
+      color,
+      meaning: "Describe what this color means."
+    });
+    state.activeBrushId = id;
+    markDraftDirty();
+    renderAll();
+  });
+
+  // Modal controls
+  dom.closeModalBtn.addEventListener("click", closeModal);
+  dom.modalBackdrop.addEventListener("click", closeModal);
+  document.querySelectorAll(".modal-tab").forEach((tab) => {
+    tab.addEventListener("click", () => switchModalTab(tab.dataset.tab));
+  });
+
+  dom.githubPublishForm.addEventListener("submit", handleGitHubPublish);
+  dom.clearGhCredsBtn.addEventListener("click", () => {
+    localStorage.removeItem(STORAGE_KEYS.GITHUB);
+    dom.ghToken.value = "";
+    showToast("Saved GitHub token cleared");
+  });
+
+  // Export / Import JSON
+  dom.downloadJsonBtn.addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(state.data, null, 2) + "\n"], {
+      type: "application/json"
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "schedule.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Downloaded schedule.json");
+  });
+
+  dom.copyJsonBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(state.data, null, 2) + "\n");
+      showToast("Copied schedule.json to clipboard");
+    } catch {
+      dom.jsonPreview.select();
+      document.execCommand("copy");
+      showToast("Copied schedule.json");
+    }
+  });
+
+  dom.importJsonInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      state.data = normalizeData(parsed);
+      markDraftDirty();
+      renderAll();
+      populateModalFields();
+      showToast("Imported schedule.json");
+    } catch {
+      showToast("Invalid JSON file");
+    }
+    e.target.value = "";
+  });
+
+  // Schedule Settings
+  dom.applySettingsBtn.addEventListener("click", () => {
+    const checkedDays = Array.from(
+      dom.visibleDaysCheckboxes.querySelectorAll("input:checked")
+    ).map((el) => el.value);
+
+    if (!checkedDays.length) {
+      showToast("Select at least one day");
+      return;
+    }
+
+    state.data.profile.title = dom.settingTitle.value.trim() || "Weekly Availability";
+    state.data.profile.subtitle = dom.settingSubtitle.value.trim();
+    state.data.settings.weekStart = dom.settingWeekStart.value;
+    state.data.settings.visibleDays = checkedDays;
+    state.data.settings.hideEditButton = dom.settingHideEdit.checked;
+    markDraftDirty();
+    renderAll();
+    closeModal();
+    showToast("Settings applied");
+  });
+
+  dom.clearAllCellsBtn.addEventListener("click", () => {
+    if (!confirm("Clear every slot across the entire week?")) return;
+    state.data.grid = {};
+    state.data.notes = {};
+    markDraftDirty();
+    renderAll();
+    showToast("All cells cleared");
+  });
+
+  // Global Keyboard Shortcuts
+  document.addEventListener("keydown", (e) => {
+    const tag = document.activeElement?.tagName;
+    const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+    if (e.key === "Escape") {
+      if (!dom.cellPopover.hidden) closeCellPopover();
+      else if (!dom.appModal.hidden) closeModal();
+      else if (!dom.colorGuideDrawer.hidden) closeColorGuide();
+      else if (state.spotlightStatusId) {
+        state.spotlightStatusId = null;
+        renderStatusDeck();
+        renderSchedule();
+      }
+      return;
+    }
+
+    if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+
+    const lower = e.key.toLowerCase();
+    if (lower === "e") {
+      e.preventDefault();
+      setEditMode(!state.editMode);
+    } else if (lower === "g") {
+      e.preventDefault();
+      if (dom.colorGuideDrawer.hidden) openColorGuide();
+      else closeColorGuide();
+    } else if (lower === "d") {
+      e.preventDefault();
+      toggleTheme();
+    } else if (state.editMode && /^[0-9]$/.test(e.key)) {
+      if (e.key === "0") {
+        state.activeBrushId = "__eraser__";
+        renderStatusDeck();
+      } else {
+        const idx = Number(e.key) - 1;
+        if (state.data.statuses[idx]) {
+          state.activeBrushId = state.data.statuses[idx].id;
+          renderStatusDeck();
+        }
+      }
+    }
+  });
+}
+
+/* ---------- Bootstrap ---------- */
+
+async function init() {
+  initTheme();
+
+  // Default to Day view on narrow mobile screens
+  if (window.innerWidth < 680) {
+    state.viewMode = "day";
+  }
+
+  let loaded = DEFAULT_DATA;
+  try {
+    const res = await fetch("./schedule.json", { cache: "no-store" });
+    if (res.ok) {
+      loaded = await res.json();
+    }
+  } catch {
+    // Fallback to DEFAULT_DATA when opened via file://
+  }
+
+  state.publishedData = normalizeData(loaded);
+
+  // Restore local draft if present
+  try {
+    const savedDraft = localStorage.getItem(STORAGE_KEYS.DRAFT);
+    if (savedDraft) {
+      state.data = normalizeData(JSON.parse(savedDraft));
+      state.hasDraft = true;
+    } else {
+      state.data = deepClone(state.publishedData);
+    }
+  } catch {
+    state.data = deepClone(state.publishedData);
+  }
+
+  // Open edit mode automatically if ?edit=1 is in URL
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("edit") === "1") {
+    state.editMode = true;
+    state.activeBrushId = state.data.statuses[0]?.id || null;
+  }
+
+  bindEvents();
+  renderAll();
+
+  // Live clock & current slot refresh every 15s
+  setInterval(() => {
+    renderLiveClockAndStatus();
+    renderSchedule();
+  }, 15000);
+}
+
+init();

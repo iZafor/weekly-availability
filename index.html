@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weekly Availability</title>
+  <meta name="description" content="Interactive weekly availability schedule from 8:00 AM to 5:50 PM." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="header-main">
+        <div class="brand-block">
+          <div class="brand-title-row">
+            <h1 id="profileTitle" class="brand-title">Weekly Availability</h1>
+            <span id="weekRangePill" class="week-pill" title="Current week">Loading week…</span>
+          </div>
+          <p id="profileSubtitle" class="brand-subtitle">Live schedule (8:00 AM – 5:50 PM)</p>
+        </div>
+
+        <div class="header-actions">
+          <!-- Live Now Status Pill -->
+          <div id="liveNowBadge" class="live-badge" aria-live="polite">
+            <span class="live-dot" id="liveNowDot"></span>
+            <span class="live-text" id="liveNowText">Checking status…</span>
+          </div>
+
+          <div class="action-group">
+            <button type="button" id="colorGuideBtn" class="btn btn-secondary" aria-expanded="false" aria-controls="colorGuideDrawer">
+              <span class="swatch-cluster" id="guideSwatchCluster" aria-hidden="true"></span>
+              <span>Color Guide</span>
+            </button>
+
+            <button type="button" id="themeToggleBtn" class="btn btn-icon" aria-label="Toggle dark mode" title="Toggle theme (D)">
+              <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+              </svg>
+              <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+            </button>
+
+            <button type="button" id="editModeBtn" class="btn btn-primary" title="Toggle edit mode (E)">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+              <span id="editModeLabel">Update</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Edit Mode Toolbar (shown when editing) -->
+      <div id="editToolbar" class="edit-toolbar" hidden>
+        <div class="edit-toolbar-left">
+          <span class="edit-pill">
+            <span class="edit-pill-dot"></span>
+            Edit Mode
+          </span>
+          <span class="edit-hint" id="editHintText">Click or drag cells to paint · Right-click for note &amp; swatch menu</span>
+          <span id="draftBadge" class="draft-badge" hidden>Unsaved draft</span>
+        </div>
+        <div class="edit-toolbar-right">
+          <button type="button" id="settingsBtn" class="btn btn-ghost btn-sm">Settings</button>
+          <button type="button" id="discardDraftBtn" class="btn btn-ghost btn-sm" hidden>Reset</button>
+          <button type="button" id="publishBtn" class="btn btn-accent btn-sm">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            Save &amp; Publish
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Interactive Status Ribbon / Color Deck -->
+    <section class="status-deck" aria-label="Status color legend and controls">
+      <div class="deck-header">
+        <div class="deck-caption" id="deckCaption">
+          <span class="deck-label">Status Colors</span>
+          <span class="deck-sub" id="deckSubHint">Click a color to spotlight matching slots</span>
+        </div>
+        <div class="deck-controls">
+          <button type="button" id="clearFilterBtn" class="btn btn-ghost btn-xs" hidden>Show all</button>
+          <div class="view-switcher" role="tablist" aria-label="Layout view">
+            <button type="button" class="view-tab active" data-view="week" role="tab" aria-selected="true">Week</button>
+            <button type="button" class="view-tab" data-view="day" role="tab" aria-selected="false">Day</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="statusChips" class="status-chips" role="toolbar" aria-label="Color statuses"></div>
+
+      <!-- Weekly proportional color balance bar -->
+      <div class="balance-bar-wrap" aria-label="Weekly availability distribution">
+        <div id="weeklyBalanceBar" class="balance-bar"></div>
+      </div>
+    </section>
+
+    <!-- Mobile / Day View Tabs -->
+    <nav id="dayPickerBar" class="day-picker-bar" aria-label="Select day" hidden></nav>
+
+    <!-- Main Weekly Schedule Board -->
+    <main class="board-container">
+      <div id="scheduleGridWrap" class="grid-scroll">
+        <div id="scheduleGrid" class="schedule-grid" role="grid" aria-label="Weekly availability schedule"></div>
+      </div>
+
+      <!-- Day Focus View -->
+      <div id="dayFocusView" class="day-focus-view" hidden></div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+      <div class="footer-left">
+        <span id="clockDisplay" class="mono-meta">--:--</span>
+        <span class="meta-sep">·</span>
+        <span id="updatedAtDisplay" class="meta-text">Updated recently</span>
+      </div>
+      <div class="footer-right">
+        <span class="meta-hint">Press <kbd>E</kbd> to edit · <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Creative Slide-over Color Guide & Palette Customizer Menu -->
+  <div id="drawerBackdrop" class="backdrop" hidden></div>
+  <aside id="colorGuideDrawer" class="color-drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+    <div class="drawer-header">
+      <div>
+        <h2 id="drawerTitle" class="drawer-title">Color Guide</h2>
+        <p class="drawer-subtitle" id="drawerSubtitle">What each color represents across the week</p>
+      </div>
+      <button type="button" id="closeDrawerBtn" class="btn btn-icon btn-sm" aria-label="Close Color Guide">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="drawer-summary-card">
+        <div class="summary-top">
+          <span class="summary-label">This Week's Breakdown</span>
+          <span id="drawerTotalHours" class="mono-meta">0h scheduled</span>
+        </div>
+        <div id="drawerBalanceBar" class="balance-bar balance-bar-lg"></div>
+      </div>
+
+      <div id="drawerStatusList" class="drawer-status-list"></div>
+
+      <button type="button" id="addStatusBtn" class="btn btn-dashed full-width" hidden>
+        + Add New Status Color
+      </button>
+    </div>
+
+    <div class="drawer-footer">
+      <p class="drawer-tip" id="drawerTip">Tip: Click any status card to highlight those windows on the grid.</p>
+    </div>
+  </aside>
+
+  <!-- Contextual Floating Cell Popover (View Inspection + Edit Swatch Menu & Note) -->
+  <div id="cellPopover" class="cell-popover" role="dialog" aria-label="Slot details" hidden></div>
+
+  <!-- Publish & Settings Modal -->
+  <div id="modalBackdrop" class="backdrop" hidden></div>
+  <div id="appModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+    <div class="modal-header">
+      <h2 id="modalTitle" class="modal-title">Save &amp; Publish</h2>
+      <button type="button" id="closeModalBtn" class="btn btn-icon btn-sm" aria-label="Close modal">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="modal-tabs" role="tablist">
+      <button type="button" class="modal-tab active" data-tab="github" role="tab" aria-selected="true">Push to GitHub</button>
+      <button type="button" class="modal-tab" data-tab="export" role="tab" aria-selected="false">Export / Import JSON</button>
+      <button type="button" class="modal-tab" data-tab="settings" role="tab" aria-selected="false">Schedule Settings</button>
+    </div>
+
+    <div class="modal-body">
+      <!-- Tab 1: Direct GitHub Push -->
+      <div id="tab-github" class="modal-panel">
+        <p class="panel-intro">
+          Update your live GitHub Pages site directly from the browser. Your token is saved only in your browser's local storage and is sent exclusively to <code>api.github.com</code>.
+        </p>
+
+        <form id="githubPublishForm" class="form-stack">
+          <div class="form-row-2">
+            <label class="field">
+              <span>Repository (owner/repo)</span>
+              <input type="text" id="ghRepo" placeholder="username/weekly-availability" autocomplete="off" required />
+            </label>
+            <label class="field">
+              <span>Branch</span>
+              <input type="text" id="ghBranch" value="main" placeholder="main" autocomplete="off" required />
+            </label>
+          </div>
+
+          <div class="form-row-2">
+            <label class="field">
+              <span>File Path</span>
+              <input type="text" id="ghPath" value="schedule.json" placeholder="schedule.json" autocomplete="off" required />
+            </label>
+            <label class="field">
+              <span>Commit Message</span>
+              <input type="text" id="ghMessage" value="Update weekly availability" autocomplete="off" />
+            </label>
+          </div>
+
+          <label class="field">
+            <span>GitHub Personal Access Token (Fine-grained, Contents: Read &amp; Write)</span>
+            <input type="password" id="ghToken" placeholder="github_pat_..." autocomplete="off" required />
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" id="ghRemember" checked />
+            <span>Remember repo &amp; token in this browser</span>
+          </label>
+
+          <div id="ghStatusMsg" class="status-banner" hidden></div>
+
+          <div class="panel-actions">
+            <button type="button" id="clearGhCredsBtn" class="btn btn-ghost btn-sm">Clear saved token</button>
+            <button type="submit" id="ghPushBtn" class="btn btn-accent">Commit &amp; Publish Live</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tab 2: Export / Import JSON -->
+      <div id="tab-export" class="modal-panel" hidden>
+        <p class="panel-intro">
+          Prefer updating manually? Download or copy <code>schedule.json</code> and replace it in your GitHub repository — GitHub Pages automatically redeploys on push.
+        </p>
+
+        <div class="export-actions">
+          <button type="button" id="downloadJsonBtn" class="btn btn-primary">Download schedule.json</button>
+          <button type="button" id="copyJsonBtn" class="btn btn-secondary">Copy JSON</button>
+          <label class="btn btn-secondary file-btn">
+            Import JSON
+            <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Preview of <code>schedule.json</code></span>
+          <textarea id="jsonPreview" class="code-area" rows="11" readonly></textarea>
+        </label>
+      </div>
+
+      <!-- Tab 3: Schedule Settings -->
+      <div id="tab-settings" class="modal-panel" hidden>
+        <div class="form-stack">
+          <label class="field">
+            <span>Page Title</span>
+            <input type="text" id="settingTitle" placeholder="Weekly Availability" />
+          </label>
+
+          <label class="field">
+            <span>Subtitle</span>
+            <input type="text" id="settingSubtitle" placeholder="Live schedule (8:00 AM – 5:50 PM)" />
+          </label>
+
+          <div class="form-row-2">
+            <label class="field">
+              <span>Week Starts On</span>
+              <select id="settingWeekStart">
+                <option value="sun">Sunday</option>
+                <option value="mon">Monday</option>
+                <option value="sat">Saturday</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Quick Actions</span>
+              <div class="inline-actions">
+                <button type="button" id="clearAllCellsBtn" class="btn btn-danger-soft btn-sm">Clear all cells</button>
+              </div>
+            </label>
+          </div>
+
+          <div class="field">
+            <span>Visible Days</span>
+            <div id="visibleDaysCheckboxes" class="day-toggle-pills"></div>
+          </div>
+
+          <label class="checkbox-field">
+            <input type="checkbox" id="settingHideEdit" />
+            <span>Hide the "Update" button for visitors (you can still press <kbd>E</kbd> or add <code>?edit=1</code> to URL)</span>
+          </label>
+
+          <div class="panel-actions">
+            <button type="button" id="applySettingsBtn" class="btn btn-primary">Apply Settings</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+{
+  "profile": {
+    "title": "Weekly Availability",
+    "subtitle": "Live schedule (8:00 AM – 5:50 PM)",
+    "timezone": "auto"
+  },
+  "settings": {
+    "weekStart": "sun",
+    "visibleDays": ["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
+    "hideEditButton": false
+  },
+  "slots": [
+    { "id": "s1", "start": "08:00", "end": "09:30" },
+    { "id": "s2", "start": "09:40", "end": "11:10" },
+    { "id": "s3", "start": "11:20", "end": "12:50" },
+    { "id": "s4", "start": "13:00", "end": "14:30" },
+    { "id": "s5", "start": "14:40", "end": "16:10" },
+    { "id": "s6", "start": "16:20", "end": "17:50" }
+  ],
+  "statuses": [
+    {
+      "id": "available",
+      "label": "Available",
+      "color": "#10B981",
+      "meaning": "Open for meetings, quick calls, or drop-ins."
+    },
+    {
+      "id": "focus",
+      "label": "Deep Focus",
+      "color": "#6366F1",
+      "meaning": "Heads-down work — async messages welcome, reply later."
+    },
+    {
+      "id": "tentative",
+      "label": "Tentative",
+      "color": "#F59E0B",
+      "meaning": "Flexible window — reach out first to confirm."
+    },
+    {
+      "id": "busy",
+      "label": "Busy",
+      "color": "#EF4444",
+      "meaning": "Booked in sessions, classes, or meetings."
+    },
+    {
+      "id": "away",
+      "label": "Out / Off",
+      "color": "#64748B",
+      "meaning": "Away from desk or offline for this window."
+    }
+  ],
+  "grid": {
+    "sun": {
+      "s1": "focus",
+      "s2": "available",
+      "s3": "busy",
+      "s4": "available",
+      "s5": "focus",
+      "s6": "tentative"
+    },
+    "mon": {
+      "s1": "available",
+      "s2": "busy",
+      "s3": "busy",
+      "s4": "available",
+      "s5": "available",
+      "s6": "focus"
+    },
+    "tue": {
+      "s1": "focus",
+      "s2": "available",
+      "s3": "tentative",
+      "s4": "busy",
+      "s5": "available",
+      "s6": "away"
+    },
+    "wed": {
+      "s1": "available",
+      "s2": "busy",
+      "s3": "focus",
+      "s4": "available",
+      "s5": "tentative",
+      "s6": "available"
+    },
+    "thu": {
+      "s1": "focus",
+      "s2": "available",
+      "s3": "available",
+      "s4": "busy",
+      "s5": "busy",
+      "s6": "away"
+    },
+    "fri": {
+      "s1": "away",
+      "s2": "away",
+      "s3": "away",
+      "s4": "tentative",
+      "s5": "available",
+      "s6": "away"
+    },
+    "sat": {
+      "s1": "away",
+      "s2": "tentative",
+      "s3": "available",
+      "s4": "away",
+      "s5": "away",
+      "s6": "away"
+    }
+  },
+  "notes": {
+    "sun:s3": "Weekly sync",
+    "mon:s2": "Morning block",
+    "wed:s4": "Open office hours",
+    "thu:s4": "Project review"
+  },
+  "updatedAt": "2026-12-11T06:00:00Z"
+}
