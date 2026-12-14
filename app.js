@@ -47,36 +47,11 @@ const DEFAULT_DATA = {
     { id: "s6", start: "16:20", end: "17:50" }
   ],
   statuses: [
-    {
-      id: "available",
-      label: "Available",
-      color: "#10B981",
-      meaning: "Open for meetings, quick calls, or drop-ins."
-    },
-    {
-      id: "focus",
-      label: "Deep Focus",
-      color: "#6366F1",
-      meaning: "Heads-down work — async messages welcome, reply later."
-    },
-    {
-      id: "tentative",
-      label: "Tentative",
-      color: "#F59E0B",
-      meaning: "Flexible window — reach out first to confirm."
-    },
-    {
-      id: "busy",
-      label: "Busy",
-      color: "#EF4444",
-      meaning: "Booked in sessions, classes, or meetings."
-    },
-    {
-      id: "away",
-      label: "Out / Off",
-      color: "#64748B",
-      meaning: "Away from desk or offline for this window."
-    }
+    { id: "available", label: "Available", color: "#10B981" },
+    { id: "focus", label: "Deep Focus", color: "#6366F1" },
+    { id: "tentative", label: "Tentative", color: "#F59E0B" },
+    { id: "busy", label: "Busy", color: "#EF4444" },
+    { id: "away", label: "Out / Off", color: "#64748B" }
   ],
   grid: {
     sun: { s1: "focus", s2: "available", s3: "busy", s4: "available", s5: "focus", s6: "tentative" },
@@ -587,12 +562,22 @@ function renderLiveClockAndStatus() {
   if (live.state === "active" && isTodayVisible) {
     const statusId = getCellStatusId(live.todayKey, live.slot.id);
     const status = getStatusById(statusId);
-    const color = status ? sanitizeColor(status.color) : "#94A3B8";
+    const note = getCellNote(live.todayKey, live.slot.id);
+    const color = status ? sanitizeColor(status.color) : note ? "#3B82F6" : "#94A3B8";
     dom.liveNowDot.style.background = color;
     dom.liveNowDot.classList.add("pulsing");
-    dom.liveNowText.textContent = status
-      ? `Now: ${status.label} (${formatTime12(live.slot.start)} – ${formatTime12(live.slot.end)})`
-      : `Now: Unset (${formatTime12(live.slot.start)} – ${formatTime12(live.slot.end)})`;
+    const windowStr = `${formatTime12(live.slot.start)} – ${formatTime12(live.slot.end)}`;
+    if (status && note) {
+      const shortNote = note.length > 28 ? `${note.slice(0, 27)}…` : note;
+      dom.liveNowText.textContent = `Now: ${status.label} · ${shortNote}`;
+    } else if (status) {
+      dom.liveNowText.textContent = `Now: ${status.label} (${windowStr})`;
+    } else if (note) {
+      const shortNote = note.length > 34 ? `${note.slice(0, 33)}…` : note;
+      dom.liveNowText.textContent = `Now: ${shortNote} (${windowStr})`;
+    } else {
+      dom.liveNowText.textContent = `Now: Unset (${windowStr})`;
+    }
   } else if (live.state === "break" && isTodayVisible) {
     dom.liveNowDot.style.background = "#3B82F6";
     dom.liveNowDot.classList.add("pulsing");
@@ -626,15 +611,30 @@ function renderBalanceBar(containerEl, stats) {
   containerEl.innerHTML = segments;
 }
 
+function countVisibleNotes() {
+  const visibleDays = getOrderedVisibleDays();
+  let total = 0;
+  for (const day of visibleDays) {
+    for (const slot of state.data.slots) {
+      if (getCellNote(day.key, slot.id)) total += 1;
+    }
+  }
+  return total;
+}
+
+const NOTE_ICON_SVG = `<svg class="icon-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"></path><path d="M15 3v6h6"></path><path d="M8 13h8"></path><path d="M8 17h5"></path></svg>`;
+
 function renderStatusDeck() {
   const stats = computeStatusStats();
   const isEditing = state.editMode;
 
   dom.deckSubHint.textContent = isEditing
-    ? "Pick a brush (or press 1–9), then click or drag across the grid"
+    ? state.activeBrushId === "__note__"
+      ? "Note tool active — click any time slot to add or edit its note (independent of color)"
+      : "Pick a color brush (1–9) to paint, or Note (N) to add per-slot notes"
     : state.spotlightStatusId
       ? "Showing matching windows — click again or press Esc to clear"
-      : "Hover for meaning · Click a color to spotlight matching windows";
+      : "Click a color to spotlight matching windows";
 
   dom.clearFilterBtn.hidden = isEditing || !state.spotlightStatusId;
 
@@ -654,7 +654,6 @@ function renderStatusDeck() {
           class="status-chip ${isActive ? "is-active" : ""} ${isDimmed ? "is-dimmed" : ""}"
           style="--chip-color:${color}"
           data-status-id="${escapeHtml(s.id)}"
-          data-meaning="${escapeHtml(s.meaning || s.label)}"
           aria-pressed="${isActive ? "true" : "false"}"
         >
           <span class="chip-swatch" aria-hidden="true"></span>
@@ -666,22 +665,35 @@ function renderStatusDeck() {
     })
     .join("");
 
-  const eraserHtml = isEditing
+  const noteCount = countVisibleNotes();
+  const toolsHtml = isEditing
     ? `
+      <button
+        type="button"
+        class="status-chip note-tool-chip ${state.activeBrushId === "__note__" ? "is-active" : ""}"
+        data-status-id="__note__"
+        title="Add or edit a note on any time slot without changing its color"
+        aria-pressed="${state.activeBrushId === "__note__" ? "true" : "false"}"
+      >
+        ${NOTE_ICON_SVG}
+        <span>Note</span>
+        <span class="chip-count">${noteCount}</span>
+        <span class="chip-key">N</span>
+      </button>
       <button
         type="button"
         class="status-chip eraser-chip ${state.activeBrushId === "__eraser__" ? "is-active" : ""}"
         data-status-id="__eraser__"
-        data-meaning="Clear status from clicked or dragged cells"
+        title="Clear color from clicked or dragged cells (keeps notes)"
         aria-pressed="${state.activeBrushId === "__eraser__" ? "true" : "false"}"
       >
-        <span>Clear</span>
+        <span>Clear color</span>
         <span class="chip-key">0</span>
       </button>
     `
     : "";
 
-  dom.statusChips.innerHTML = chipsHtml + eraserHtml;
+  dom.statusChips.innerHTML = chipsHtml + toolsHtml;
   renderBalanceBar(dom.weeklyBalanceBar, stats);
 }
 
@@ -768,25 +780,28 @@ function renderWeekGrid(visibleDays) {
       parts.push(`
         <div class="slot-cell-wrap ${isToday ? "is-today-col" : ""} ${isLastCol ? "last-col" : ""} ${isLastRow ? "last-row" : ""}" role="gridcell">
           <div
-            class="slot-cell ${status ? "has-status" : ""} ${isLiveNow ? "is-live-now" : ""} ${isDimmed ? "is-dimmed" : ""} ${isSpotlight ? "is-spotlight" : ""}"
+            class="slot-cell ${status ? "has-status" : ""} ${note ? "has-note" : ""} ${isLiveNow ? "is-live-now" : ""} ${isDimmed ? "is-dimmed" : ""} ${isSpotlight ? "is-spotlight" : ""}"
             style="--cell-color:${color}"
             tabindex="0"
             data-day="${day.key}"
             data-slot="${slot.id}"
-            aria-label="${escapeHtml(`${day.full} ${formatTime12(slot.start)} to ${formatTime12(slot.end)}: ${status ? status.label : "Unset"}${note ? `, ${note}` : ""}`)}"
+            aria-label="${escapeHtml(`${day.full} ${formatTime12(slot.start)} to ${formatTime12(slot.end)}: ${status ? status.label : "No color"}${note ? `, Note: ${note}` : ""}`)}"
           >
             <div class="slot-top">
               <div class="slot-status-row">
-                ${status ? `<span class="slot-dot" aria-hidden="true"></span>` : ""}
-                <span class="${status ? "slot-label" : "slot-empty-label"}">${escapeHtml(
-                  status ? status.label : state.editMode ? "Click to set" : "Unset"
-                )}</span>
+                ${
+                  status
+                    ? `<span class="slot-dot" aria-hidden="true"></span><span class="slot-label">${escapeHtml(status.label)}</span>`
+                    : note
+                      ? `<span class="slot-note-tag">${NOTE_ICON_SVG}<span>Note</span></span>`
+                      : `<span class="slot-empty-label">${state.editMode ? "Click to set" : "Unset"}</span>`
+                }
               </div>
               <div style="display:flex;align-items:center;gap:4px;">
                 ${isLiveNow ? `<span class="slot-live-tag">NOW</span>` : ""}
                 ${
                   state.editMode
-                    ? `<button type="button" class="slot-menu-btn" data-menu-cell="true" aria-label="Open swatch menu and note" title="Color & note menu">•••</button>`
+                    ? `<button type="button" class="slot-menu-btn ${note ? "has-note" : ""}" data-note-cell="true" aria-label="${note ? "Edit slot note" : "Add slot note"}" title="${note ? "Edit note & color" : "Add note"}">${NOTE_ICON_SVG}</button>`
                     : ""
                 }
               </div>
@@ -855,7 +870,7 @@ function renderDayFocusView(visibleDays) {
 
       return `
         <div
-          class="day-slot-card ${status ? "has-status" : ""} ${isLiveNow ? "is-live-now" : ""} ${isDimmed ? "is-dimmed" : ""}"
+          class="day-slot-card ${status ? "has-status" : ""} ${note ? "has-note" : ""} ${isLiveNow ? "is-live-now" : ""} ${isDimmed ? "is-dimmed" : ""}"
           style="--cell-color:${color}"
           tabindex="0"
           data-day="${dayKey}"
@@ -867,18 +882,23 @@ function renderDayFocusView(visibleDays) {
               ${isLiveNow ? `<span class="slot-live-tag">NOW</span>` : ""}
             </div>
             <div class="day-card-right">
-              <span class="status-pill-inline">
-                ${status ? `<span class="slot-dot" style="background:${color}"></span>` : ""}
-                <span>${escapeHtml(status ? status.label : "Unset")}</span>
-              </span>
+              ${
+                status
+                  ? `<span class="status-pill-inline">
+                      <span class="slot-dot" style="background:${color}"></span>
+                      <span>${escapeHtml(status.label)}</span>
+                    </span>`
+                  : !note
+                    ? `<span class="status-pill-inline"><span>Unset</span></span>`
+                    : ""
+              }
             </div>
           </div>
+          ${note ? `<div class="day-card-note">${NOTE_ICON_SVG}<span>${escapeHtml(note)}</span></div>` : ""}
           ${
-            note
-              ? `<div class="day-card-note">${escapeHtml(note)}</div>`
-              : `<div class="day-card-meaning">${escapeHtml(
-                  status ? status.meaning : state.editMode ? "Tap to choose status or add a note" : "No status set"
-                )}</div>`
+            !status && !note && state.editMode
+              ? `<div class="day-card-meaning">Tap to add a note or choose a color</div>`
+              : ""
           }
         </div>
       `;
@@ -906,12 +926,12 @@ function renderColorGuideDrawer() {
   const isEditing = state.editMode;
 
   dom.drawerSubtitle.textContent = isEditing
-    ? "Customize colors, labels, and meanings — changes update the grid live"
-    : "What each color represents across the week";
+    ? "Customize colors and names — changes update the grid live"
+    : "Color legend & weekly hours";
   dom.drawerTotalHours.textContent = `${formatHoursDecimal(stats.totalScheduledMinutes)} scheduled`;
   dom.addStatusBtn.hidden = !isEditing;
   dom.drawerTip.textContent = isEditing
-    ? "Changes are saved to your local draft automatically. Click Save & Publish when ready."
+    ? "Changes are saved to your local draft automatically. Click Publish Live when ready."
     : "Tip: Click any color card to spotlight matching windows across the week.";
 
   renderBalanceBar(dom.drawerBalanceBar, stats);
@@ -933,7 +953,6 @@ function renderColorGuideDrawer() {
               </div>
               <span class="guide-card-stats">${count} slots · ${hrs}</span>
             </div>
-            <p class="guide-card-meaning">${escapeHtml(s.meaning || "No description provided.")}</p>
           </div>
         `;
       }
@@ -977,14 +996,6 @@ function renderColorGuideDrawer() {
             }
           </div>
           <div class="preset-swatches">${presetsHtml}</div>
-          <input
-            type="text"
-            class="input-inline"
-            value="${escapeHtml(s.meaning || "")}"
-            placeholder="Describe what this color means for visitors…"
-            data-field="meaning"
-            data-status-id="${escapeHtml(s.id)}"
-          />
           <div class="guide-card-stats">${count} slots · ${hrs} this week</div>
         </div>
       `;
@@ -994,7 +1005,7 @@ function renderColorGuideDrawer() {
 
 /* ---------- Contextual Floating Cell Popover ---------- */
 
-function openCellPopover(dayKey, slotId, anchorEl) {
+function openCellPopover(dayKey, slotId, anchorEl, focusNote = false) {
   const day = DAY_META.find((d) => d.key === dayKey);
   const slot = state.data.slots.find((s) => s.id === slotId);
   if (!day || !slot) return;
@@ -1009,6 +1020,18 @@ function openCellPopover(dayKey, slotId, anchorEl) {
 
   if (!state.editMode) {
     const color = status ? sanitizeColor(status.color) : "#64748B";
+    const statusBannerHtml =
+      status || !note
+        ? `
+          <div class="popover-status-banner" style="--card-color:${color}">
+            <div class="popover-status-title">
+              <span class="slot-dot" style="background:${color}"></span>
+              <span>${escapeHtml(status ? status.label : "Unset")}</span>
+            </div>
+          </div>
+        `
+        : "";
+
     dom.cellPopover.innerHTML = `
       <div class="popover-head">
         <div>
@@ -1017,16 +1040,12 @@ function openCellPopover(dayKey, slotId, anchorEl) {
         </div>
         <button type="button" class="btn btn-icon btn-sm" data-close-popover aria-label="Close">✕</button>
       </div>
-      <div class="popover-status-banner" style="--card-color:${color}">
-        <div class="popover-status-title">
-          <span class="slot-dot" style="background:${color}"></span>
-          <span>${escapeHtml(status ? status.label : "Unset")}</span>
-        </div>
-        <p class="popover-status-meaning">${escapeHtml(
-          status ? status.meaning : "No availability status has been set for this window yet."
-        )}</p>
-      </div>
-      ${note ? `<div class="popover-note-box"><strong>Note:</strong> ${escapeHtml(note)}</div>` : ""}
+      ${
+        note
+          ? `<div class="popover-note-box"><div class="popover-note-label">${NOTE_ICON_SVG}<span>Slot Note</span></div><div class="popover-note-text">${escapeHtml(note)}</div></div>`
+          : ""
+      }
+      ${statusBannerHtml}
     `;
   } else {
     const swatchesHtml = state.data.statuses
@@ -1055,16 +1074,22 @@ function openCellPopover(dayKey, slotId, anchorEl) {
         </div>
         <button type="button" class="btn btn-icon btn-sm" data-close-popover aria-label="Close">✕</button>
       </div>
-      <div class="popover-swatches">
-        ${swatchesHtml}
-        <button type="button" class="pop-swatch-btn ${!statusId ? "selected" : ""}" data-pop-set-status="">
-          <span>Clear slot</span>
-        </button>
+      <div class="popover-section">
+        <div class="popover-section-head">
+          <span class="popover-section-label">${NOTE_ICON_SVG}<span>Slot Note</span></span>
+          <button type="button" class="btn btn-ghost btn-xs" id="popoverClearNoteBtn" ${note ? "" : "hidden"}>Clear note</button>
+        </div>
+        <textarea id="popoverNoteInput" class="popover-note-textarea" rows="2" placeholder="Add a note for this time slot (independent of color)…" maxlength="240">${escapeHtml(note)}</textarea>
       </div>
-      <label class="field">
-        <span>Optional note (e.g., Room 402, Zoom)</span>
-        <input type="text" id="popoverNoteInput" value="${escapeHtml(note)}" placeholder="Add a short note…" maxlength="80" />
-      </label>
+      <div class="popover-section">
+        <span class="popover-section-label">Status Color (optional)</span>
+        <div class="popover-swatches">
+          ${swatchesHtml}
+          <button type="button" class="pop-swatch-btn ${!statusId ? "selected" : ""}" data-pop-set-status="">
+            <span>No color</span>
+          </button>
+        </div>
+      </div>
     `;
   }
 
@@ -1073,10 +1098,36 @@ function openCellPopover(dayKey, slotId, anchorEl) {
   positionPopover(anchorEl);
 
   const noteInput = document.getElementById("popoverNoteInput");
+  const clearNoteBtn = document.getElementById("popoverClearNoteBtn");
   if (noteInput) {
     noteInput.addEventListener("input", (e) => {
-      setCellNote(dayKey, slotId, e.target.value);
+      const val = e.target.value;
+      setCellNote(dayKey, slotId, val);
+      if (clearNoteBtn) clearNoteBtn.hidden = !val.trim();
+      renderStatusDeck();
       renderSchedule();
+      renderLiveClockAndStatus();
+    });
+    noteInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        closeCellPopover();
+      }
+    });
+    if (focusNote) {
+      noteInput.focus();
+      noteInput.setSelectionRange(noteInput.value.length, noteInput.value.length);
+    }
+  }
+  if (clearNoteBtn && noteInput) {
+    clearNoteBtn.addEventListener("click", () => {
+      noteInput.value = "";
+      setCellNote(dayKey, slotId, "");
+      clearNoteBtn.hidden = true;
+      renderStatusDeck();
+      renderSchedule();
+      renderLiveClockAndStatus();
+      noteInput.focus();
     });
   }
 }
@@ -1651,7 +1702,7 @@ function setEditMode(enabled) {
 }
 
 function applyBrushToCell(dayKey, slotId) {
-  if (!state.editMode) return;
+  if (!state.editMode || state.activeBrushId === "__note__") return;
   const target = state.activeBrushId === "__eraser__" ? null : state.activeBrushId;
   if (getCellStatusId(dayKey, slotId) === target) return;
   setCellStatus(dayKey, slotId, target);
@@ -1748,21 +1799,25 @@ function bindEvents() {
     renderDayFocusView(getOrderedVisibleDays());
   });
 
-  // Grid Cell Interactions (Click, Drag-to-Paint, Right-click, Menu button)
+  // Grid Cell Interactions (Click, Drag-to-Paint, Right-click, Note button)
   dom.scheduleGrid.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-    const menuBtn = e.target.closest("[data-menu-cell]");
+    const noteBtn = e.target.closest("[data-note-cell]");
     const cell = e.target.closest(".slot-cell");
     if (!cell) return;
 
-    if (menuBtn) {
+    if (noteBtn) {
       e.stopPropagation();
-      openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
+      openCellPopover(cell.dataset.day, cell.dataset.slot, cell, true);
       return;
     }
 
     if (state.editMode) {
       e.preventDefault();
+      if (state.activeBrushId === "__note__") {
+        openCellPopover(cell.dataset.day, cell.dataset.slot, cell, true);
+        return;
+      }
       closeCellPopover();
       state.isPainting = true;
       applyBrushToCell(cell.dataset.day, cell.dataset.slot);
@@ -1772,7 +1827,7 @@ function bindEvents() {
   });
 
   dom.scheduleGrid.addEventListener("mouseover", (e) => {
-    if (!state.isPainting || !state.editMode) return;
+    if (!state.isPainting || !state.editMode || state.activeBrushId === "__note__") return;
     const cell = e.target.closest(".slot-cell");
     if (!cell) return;
     applyBrushToCell(cell.dataset.day, cell.dataset.slot);
@@ -1786,17 +1841,17 @@ function bindEvents() {
     const cell = e.target.closest(".slot-cell");
     if (!cell) return;
     e.preventDefault();
-    openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
+    openCellPopover(cell.dataset.day, cell.dataset.slot, cell, state.editMode);
   });
 
   dom.scheduleGrid.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
-    const menuBtn = e.target.closest("[data-menu-cell]");
+    const noteBtn = e.target.closest("[data-note-cell]");
     const cell = e.target.closest(".slot-cell");
     if (!cell) return;
     e.preventDefault();
-    if (menuBtn) {
-      openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
+    if (noteBtn || (state.editMode && state.activeBrushId === "__note__")) {
+      openCellPopover(cell.dataset.day, cell.dataset.slot, cell, true);
       return;
     }
     if (state.editMode) {
@@ -1810,7 +1865,7 @@ function bindEvents() {
   dom.dayFocusView.addEventListener("click", (e) => {
     const card = e.target.closest(".day-slot-card");
     if (!card) return;
-    openCellPopover(card.dataset.day, card.dataset.slot, card);
+    openCellPopover(card.dataset.day, card.dataset.slot, card, state.editMode && state.activeBrushId === "__note__");
   });
 
   // Cell Popover Clicks
@@ -1922,8 +1977,7 @@ function bindEvents() {
     state.data.statuses.push({
       id,
       label: "Custom Status",
-      color,
-      meaning: "Describe what this color means."
+      color
     });
     state.activeBrushId = id;
     markDraftDirty();
@@ -2115,6 +2169,10 @@ function bindEvents() {
     } else if (lower === "d") {
       e.preventDefault();
       toggleTheme();
+    } else if (state.editMode && lower === "n") {
+      e.preventDefault();
+      state.activeBrushId = "__note__";
+      renderStatusDeck();
     } else if (state.editMode && /^[0-9]$/.test(e.key)) {
       if (e.key === "0") {
         state.activeBrushId = "__eraser__";

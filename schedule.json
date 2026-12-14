@@ -53,13 +53,14 @@
     {
       "id": "status_mximlar6",
       "label": "Custom Status",
-      "color": "#0EA5E9",
-      "meaning": "Describe what this color means."
+      "color": "#0EA5E9"
     }
   ],
   "grid": {
     "fri": {}
   },
-  "notes": {},
-  "updatedAt": "2026-12-11T08:21:50.247Z"
+  "notes": {
+    "sun:s1": "Buy apple"
+  },
+  "updatedAt": "2026-12-14T19:26:33.534Z"
 }
