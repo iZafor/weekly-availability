@@ -72,8 +72,13 @@
         </div>
         <div class="edit-toolbar-right">
           <button type="button" id="desktopSyncBtn" class="btn btn-ghost btn-sm" title="Reload latest schedule from your live website" hidden>Sync Live</button>
-          <button type="button" id="timeSlotsBtn" class="btn btn-ghost btn-sm">Time Slots</button>
-          <button type="button" id="settingsBtn" class="btn btn-ghost btn-sm">Settings</button>
+          <button type="button" id="settingsBtn" class="btn btn-ghost btn-sm">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+            </svg>
+            <span>Settings</span>
+          </button>
           <button type="button" id="discardDraftBtn" class="btn btn-ghost btn-sm" hidden>Reset</button>
           <button type="button" id="quickSaveBtn" class="btn btn-secondary btn-sm" title="Save directly to schedule.json (Ctrl+S)" hidden>Save</button>
           <button type="button" id="publishBtn" class="btn btn-accent btn-sm">
@@ -84,18 +89,29 @@
             </svg>
             <span id="publishBtnLabel">Save &amp; Publish</span>
           </button>
-          <button type="button" id="publishOptionsBtn" class="btn btn-icon btn-sm" title="Connection &amp; publish options" aria-label="Connection and publish options" hidden>⋯</button>
         </div>
       </div>
     </header>
 
     <!-- Interactive Status Ribbon / Color Deck -->
-    <section class="status-deck" aria-label="Status color legend and controls">
-      <div class="deck-header">
-        <div class="deck-caption" id="deckCaption">
-          <span class="deck-label">Status Colors</span>
-          <span class="deck-sub" id="deckSubHint">Click a color to spotlight matching slots</span>
+    <section class="status-deck" aria-label="Status colors and view controls">
+      <div class="deck-row">
+        <div id="chipsRailWrap" class="chips-rail-wrap">
+          <button type="button" id="chipsScrollLeft" class="rail-nav-btn rail-nav-left" aria-label="Scroll colors left" hidden>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <div id="statusChips" class="status-chips" role="toolbar" aria-label="Color statuses"></div>
+          <button type="button" id="chipsScrollRight" class="rail-nav-btn rail-nav-right" aria-label="Scroll colors right" hidden>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
         </div>
+
+        <div id="editToolsGroup" class="deck-tools" hidden></div>
+
         <div class="deck-controls">
           <button type="button" id="clearFilterBtn" class="btn btn-ghost btn-xs" hidden>Show all</button>
           <div class="view-switcher" role="tablist" aria-label="Layout view">
@@ -104,8 +120,6 @@
           </div>
         </div>
       </div>
-
-      <div id="statusChips" class="status-chips" role="toolbar" aria-label="Color statuses"></div>
 
       <!-- Weekly proportional color balance bar -->
       <div class="balance-bar-wrap" aria-label="Weekly availability distribution">
@@ -180,12 +194,15 @@
   <div id="popoverBackdrop" class="backdrop popover-backdrop" hidden></div>
   <div id="cellPopover" class="cell-popover" role="dialog" aria-label="Slot details" hidden></div>
 
-  <!-- Publish & Settings Modal -->
+  <!-- Settings & Publish Studio Modal -->
   <div id="modalBackdrop" class="backdrop" hidden></div>
-  <div id="appModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+  <div id="appModal" class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
     <div class="modal-header">
-      <h2 id="modalTitle" class="modal-title">Save &amp; Publish</h2>
-      <button type="button" id="closeModalBtn" class="btn btn-icon btn-sm" aria-label="Close modal">
+      <div class="modal-header-text">
+        <h2 id="modalTitle" class="modal-title">Settings</h2>
+        <p id="modalSubtitle" class="modal-subtitle">Changes apply to your schedule live</p>
+      </div>
+      <button type="button" id="closeModalBtn" class="btn btn-icon btn-sm" aria-label="Close settings">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -193,253 +210,343 @@
       </button>
     </div>
 
-    <div class="modal-tabs" role="tablist">
-      <button type="button" class="modal-tab active" data-tab="quick" role="tab" aria-selected="true">Quick Publish</button>
-      <button type="button" class="modal-tab" data-tab="slots" role="tab" aria-selected="false">Time Slots</button>
-      <button type="button" class="modal-tab" data-tab="github" role="tab" aria-selected="false">GitHub Token</button>
-      <button type="button" class="modal-tab" data-tab="export" role="tab" aria-selected="false">JSON</button>
-      <button type="button" class="modal-tab" data-tab="settings" role="tab" aria-selected="false">Settings</button>
-    </div>
+    <div class="settings-layout">
+      <!-- Left Navigation Rail (horizontal pill rail on mobile) -->
+      <nav class="modal-tabs settings-nav" role="tablist" aria-label="Settings sections">
+        <button type="button" class="modal-tab active" data-tab="settings" role="tab" aria-selected="true">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+          </svg>
+          <span>General</span>
+        </button>
+        <button type="button" class="modal-tab" data-tab="slots" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span>Time Slots</span>
+        </button>
+        <button type="button" class="modal-tab" data-tab="quick" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          <span>Publish</span>
+        </button>
+        <button type="button" class="modal-tab" data-tab="export" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+          </svg>
+          <span>Data &amp; Reset</span>
+        </button>
+      </nav>
 
-    <div class="modal-body">
-      <!-- Tab 1: Quick Publish (Desktop App OR 1-click local server OR direct file save) -->
-      <div id="tab-quick" class="modal-panel">
-        <!-- Shown in standalone Desktop App (non-technical friendly 1-time setup + 1-click publish) -->
-        <div id="quickDesktopBox" class="form-stack" hidden>
-          <div id="desktopConnectedBanner" class="server-pill-card" hidden>
-            <span class="server-dot" aria-hidden="true"></span>
-            <div class="server-pill-info">
-              <strong>Connected to your live schedule</strong>
-              <span id="desktopRepoMeta" class="mono-meta">Ready to publish</span>
-            </div>
-            <a id="desktopLiveLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs" style="margin-left:auto;">View Site ↗</a>
+      <!-- Scrollable Right Content Pane -->
+      <div class="modal-body settings-content">
+        <!-- Section 1: General -->
+        <div id="tab-settings" class="modal-panel">
+          <div class="settings-section-head">
+            <h3>General</h3>
+            <p>Customize your schedule title, week layout, and appearance.</p>
           </div>
 
-          <form id="desktopConnectForm" class="form-stack">
-            <p class="panel-intro" id="desktopIntroText" style="margin:0;">
-              Connect once with your access key. After that, clicking <strong>Publish Live</strong> updates your website in one click.
-            </p>
+          <div class="settings-group">
+            <div class="settings-group-title">Schedule Identity</div>
+            <div class="settings-card form-stack">
+              <label class="field">
+                <span>Page Title</span>
+                <input type="text" id="settingTitle" placeholder="Weekly Availability" />
+              </label>
+              <label class="field">
+                <span>Subtitle</span>
+                <input type="text" id="settingSubtitle" placeholder="Live schedule (8:00 AM – 5:50 PM)" />
+              </label>
+            </div>
+          </div>
 
-            <label class="field">
-              <span>Schedule Repository</span>
-              <input type="text" id="deskRepo" placeholder="username/weekly-availability" autocomplete="off" required />
-            </label>
+          <div class="settings-group">
+            <div class="settings-group-title">Calendar &amp; Appearance</div>
+            <div class="settings-card settings-rows">
+              <div class="setting-row">
+                <div class="setting-row-info">
+                  <strong>Week starts on</strong>
+                  <span>First column shown in your weekly board</span>
+                </div>
+                <div id="settingWeekStartGroup" class="seg-control" role="radiogroup" aria-label="Week starts on">
+                  <button type="button" class="seg-btn" data-week-start="sat" role="radio" aria-checked="false">Sat</button>
+                  <button type="button" class="seg-btn" data-week-start="sun" role="radio" aria-checked="true">Sun</button>
+                  <button type="button" class="seg-btn" data-week-start="mon" role="radio" aria-checked="false">Mon</button>
+                </div>
+              </div>
 
-            <label class="field">
-              <span>
-                Access Key
-                <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="inline-link">Get a key ↗</a>
-              </span>
-              <input type="password" id="deskToken" placeholder="Paste your GitHub access key…" autocomplete="off" required />
-              <small class="field-hint">Set <strong>Repository access</strong> to this repo and <strong>Repository permissions → Contents</strong> to <strong>Read and write</strong>.</small>
-            </label>
+              <div class="setting-row">
+                <div class="setting-row-info">
+                  <strong>Theme</strong>
+                  <span>Switch between light paper and dark ink mode</span>
+                </div>
+                <div id="settingThemeGroup" class="seg-control" role="radiogroup" aria-label="Color theme">
+                  <button type="button" class="seg-btn" data-set-theme="light" role="radio" aria-checked="true">Light</button>
+                  <button type="button" class="seg-btn" data-set-theme="dark" role="radio" aria-checked="false">Dark</button>
+                </div>
+              </div>
 
-            <details class="advanced-details">
-              <summary>Advanced options</summary>
-              <div class="form-row-2" style="margin-top:10px;">
+              <div class="setting-row">
+                <div class="setting-row-info">
+                  <strong>Hide local Update button</strong>
+                  <span>GitHub Pages is always read-only; press <kbd>E</kbd> locally anytime</span>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="settingHideEdit" />
+                  <span class="toggle-track" aria-hidden="true"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 2: Time Slots & Visible Days -->
+        <div id="tab-slots" class="modal-panel" hidden>
+          <div class="settings-section-head">
+            <h3>Time Slots &amp; Visible Days</h3>
+            <p>Pick which days appear on your schedule and configure individual time windows.</p>
+          </div>
+
+          <div class="slots-visible-days-card">
+            <span class="slots-section-label">Visible Days</span>
+            <div id="visibleDaysCheckboxes" class="slot-days-row" role="group" aria-label="Visible days"></div>
+          </div>
+
+          <div class="slots-toolbar">
+            <button type="button" id="addSlotBtn" class="btn btn-primary btn-sm">+ Add Time Slot</button>
+            <div class="slots-toolbar-right">
+              <button type="button" id="sortSlotsBtn" class="btn btn-secondary btn-sm">Sort by time</button>
+              <button type="button" id="resetDefaultSlotsBtn" class="btn btn-ghost btn-sm">Defaults</button>
+            </div>
+          </div>
+
+          <div id="slotEditorList" class="slot-editor-list"></div>
+        </div>
+
+        <!-- Section 3: Publish (Adaptive: Desktop / Local Server / Manual + GitHub Token) -->
+        <div id="tab-quick" class="modal-panel" hidden>
+          <div class="settings-section-head">
+            <h3>Publish</h3>
+            <p>Push your updated schedule live to your GitHub Pages website.</p>
+          </div>
+
+          <!-- Standalone Desktop App -->
+          <div id="quickDesktopBox" class="form-stack" hidden>
+            <div id="desktopConnectedBanner" class="server-pill-card" hidden>
+              <span class="server-dot" aria-hidden="true"></span>
+              <div class="server-pill-info">
+                <strong>Connected to your live schedule</strong>
+                <span id="desktopRepoMeta" class="mono-meta">Ready to publish</span>
+              </div>
+              <a id="desktopLiveLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs" style="margin-left:auto;">View Site ↗</a>
+            </div>
+
+            <form id="desktopConnectForm" class="settings-card form-stack">
+              <p class="panel-intro" id="desktopIntroText" style="margin:0;">
+                Connect once with your access key. After that, clicking <strong>Publish Live</strong> updates your website in one click.
+              </p>
+
+              <label class="field">
+                <span>Schedule Repository</span>
+                <input type="text" id="deskRepo" placeholder="username/weekly-availability" autocomplete="off" required />
+              </label>
+
+              <label class="field">
+                <span>
+                  Access Key
+                  <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="inline-link">Get a key ↗</a>
+                </span>
+                <input type="password" id="deskToken" placeholder="Paste your GitHub access key…" autocomplete="off" required />
+                <small class="field-hint">Set <strong>Repository access</strong> to this repo and <strong>Repository permissions → Contents</strong> to <strong>Read and write</strong>.</small>
+              </label>
+
+              <details class="advanced-details">
+                <summary>Advanced options</summary>
+                <div class="form-row-2" style="margin-top:10px;">
+                  <label class="field">
+                    <span>Branch</span>
+                    <input type="text" id="deskBranch" value="main" autocomplete="off" />
+                  </label>
+                  <label class="field">
+                    <span>File</span>
+                    <input type="text" id="deskPath" value="schedule.json" autocomplete="off" />
+                  </label>
+                </div>
+              </details>
+
+              <div id="desktopStatusMsg" class="status-banner" hidden></div>
+
+              <div class="quick-actions-row">
+                <button type="button" id="desktopDisconnectBtn" class="btn btn-ghost btn-sm" hidden>Disconnect</button>
+                <button type="submit" id="desktopPublishBtn" class="btn btn-accent">Save &amp; Publish Live</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Local serve.py server -->
+          <div id="quickServerBox" class="form-stack" hidden>
+            <div class="server-pill-card">
+              <span class="server-dot" aria-hidden="true"></span>
+              <div class="server-pill-info">
+                <strong>Local publish server connected</strong>
+                <span id="serverRepoMeta" class="mono-meta">Ready to save &amp; push</span>
+              </div>
+            </div>
+
+            <div class="settings-card form-stack">
+              <label class="field">
+                <span>Commit Message (optional)</span>
+                <input type="text" id="localCommitMsg" value="Update weekly availability" autocomplete="off" />
+              </label>
+
+              <div id="localStatusMsg" class="status-banner" hidden></div>
+
+              <div class="quick-actions-row">
+                <button type="button" id="localSaveOnlyBtn" class="btn btn-secondary">Save to schedule.json</button>
+                <button type="button" id="localPublishBtn" class="btn btn-accent">Save, Commit &amp; Push Live</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Plain http.server or file:// -->
+          <div id="quickManualBox" class="form-stack">
+            <div class="quick-card">
+              <div class="quick-card-head">
+                <strong>Direct Save to <code>schedule.json</code></strong>
+                <span class="quick-tag">No token needed</span>
+              </div>
+              <p class="panel-intro" style="margin:0;">
+                Overwrite <code>schedule.json</code> directly on disk, then push to GitHub to update your live page.
+              </p>
+              <div class="quick-actions-row">
+                <button type="button" id="directSaveFileBtn" class="btn btn-primary">Save schedule.json</button>
+                <button type="button" id="copyGitCmdBtn" class="btn btn-secondary">Copy git push command</button>
+              </div>
+            </div>
+
+            <div class="quick-tip-card">
+              <div class="quick-card-head">
+                <strong>Want true 1-click Publish?</strong>
+                <button type="button" id="copyServeCmdBtn" class="btn btn-ghost btn-xs">Copy command</button>
+              </div>
+              <p class="panel-intro" style="margin:0;">
+                Start locally with <code>python3 serve.py</code> instead of <code>http.server</code> to save, commit, and push in one click.
+              </p>
+            </div>
+          </div>
+
+          <!-- Optional GitHub Token Push (collapsed cleanly unless user wants API push without serve.py) -->
+          <details id="ghTokenDetails" class="advanced-details" style="margin-top:12px;">
+            <summary>Push directly using a GitHub Personal Access Token</summary>
+            <form id="githubPublishForm" class="form-stack" style="margin-top:12px;">
+              <p class="panel-intro" style="margin:0;">
+                Token stays in local browser storage only.
+                <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="inline-link">Create fine-grained token ↗</a>
+              </p>
+
+              <div class="form-row-2">
+                <label class="field">
+                  <span>Repository (owner/repo)</span>
+                  <input type="text" id="ghRepo" placeholder="username/weekly-availability" autocomplete="off" required />
+                </label>
                 <label class="field">
                   <span>Branch</span>
-                  <input type="text" id="deskBranch" value="main" autocomplete="off" />
+                  <input type="text" id="ghBranch" value="main" placeholder="main" autocomplete="off" required />
+                </label>
+              </div>
+
+              <div class="form-row-2">
+                <label class="field">
+                  <span>File Path</span>
+                  <input type="text" id="ghPath" value="schedule.json" placeholder="schedule.json" autocomplete="off" required />
                 </label>
                 <label class="field">
-                  <span>File</span>
-                  <input type="text" id="deskPath" value="schedule.json" autocomplete="off" />
+                  <span>Commit Message</span>
+                  <input type="text" id="ghMessage" value="Update weekly availability" autocomplete="off" />
                 </label>
               </div>
-            </details>
 
-            <div id="desktopStatusMsg" class="status-banner" hidden></div>
+              <label class="field">
+                <span>Personal Access Token (Contents: Read &amp; Write)</span>
+                <input type="password" id="ghToken" placeholder="github_pat_..." autocomplete="off" required />
+              </label>
 
-            <div class="quick-actions-row">
-              <button type="button" id="desktopDisconnectBtn" class="btn btn-ghost btn-sm" hidden>Disconnect</button>
-              <button type="submit" id="desktopPublishBtn" class="btn btn-accent">Save &amp; Publish Live</button>
-            </div>
-          </form>
-        </div>
+              <label class="checkbox-field">
+                <input type="checkbox" id="ghRemember" checked />
+                <span>Remember repo &amp; token in this browser</span>
+              </label>
 
-        <!-- Shown when serve.py is running -->
-        <div id="quickServerBox" class="form-stack" hidden>
-          <div class="server-pill-card">
-            <span class="server-dot" aria-hidden="true"></span>
-            <div class="server-pill-info">
-              <strong>Local publish server connected</strong>
-              <span id="serverRepoMeta" class="mono-meta">Ready to save &amp; push</span>
-            </div>
-          </div>
+              <div id="ghStatusMsg" class="status-banner" hidden></div>
 
-          <label class="field">
-            <span>Commit Message (optional)</span>
-            <input type="text" id="localCommitMsg" value="Update weekly availability" autocomplete="off" />
-          </label>
-
-          <div id="localStatusMsg" class="status-banner" hidden></div>
-
-          <div class="quick-actions-row">
-            <button type="button" id="localSaveOnlyBtn" class="btn btn-secondary">Save to schedule.json</button>
-            <button type="button" id="localPublishBtn" class="btn btn-accent">Save, Commit &amp; Push Live</button>
-          </div>
-        </div>
-
-        <!-- Shown when running plain http.server or file:// -->
-        <div id="quickManualBox" class="form-stack">
-          <div class="quick-card">
-            <div class="quick-card-head">
-              <strong>Direct Save to <code>schedule.json</code></strong>
-              <span class="quick-tag">No token needed</span>
-            </div>
-            <p class="panel-intro" style="margin:0;">
-              Overwrite <code>schedule.json</code> directly on disk, then push to GitHub to update your live page.
-            </p>
-            <div class="quick-actions-row">
-              <button type="button" id="directSaveFileBtn" class="btn btn-primary">Save schedule.json</button>
-              <button type="button" id="copyGitCmdBtn" class="btn btn-secondary">Copy git push command</button>
-            </div>
-          </div>
-
-          <div class="quick-tip-card">
-            <div class="quick-card-head">
-              <strong>Want true 1-click Publish?</strong>
-              <button type="button" id="copyServeCmdBtn" class="btn btn-ghost btn-xs">Copy command</button>
-            </div>
-            <p class="panel-intro" style="margin:0;">
-              Start locally with <code>python3 serve.py</code> instead of <code>http.server</code>. Clicking <strong>Publish Live</strong> will save <code>schedule.json</code>, commit, and push automatically using your local git login.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tab: Custom Time Slots -->
-      <div id="tab-slots" class="modal-panel" hidden>
-        <p class="panel-intro">
-          Customize your time windows and pick which days each slot appears on. Unchecking a slot hides it without deleting its statuses or notes.
-        </p>
-
-        <div class="slots-toolbar">
-          <button type="button" id="addSlotBtn" class="btn btn-primary btn-sm">+ Add Time Slot</button>
-          <div class="slots-toolbar-right">
-            <button type="button" id="sortSlotsBtn" class="btn btn-secondary btn-sm">Sort by time</button>
-            <button type="button" id="resetDefaultSlotsBtn" class="btn btn-ghost btn-sm">Defaults</button>
-          </div>
-        </div>
-
-        <div id="slotEditorList" class="slot-editor-list"></div>
-      </div>
-
-      <!-- Tab 2: Direct GitHub Token Push -->
-      <div id="tab-github" class="modal-panel" hidden>
-        <p class="panel-intro">
-          Push directly via <code>api.github.com</code> without running <code>serve.py</code>. Your token stays in local storage only.
-          <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="inline-link">Create fine-grained token ↗</a>
-        </p>
-
-        <form id="githubPublishForm" class="form-stack">
-          <div class="form-row-2">
-            <label class="field">
-              <span>Repository (owner/repo)</span>
-              <input type="text" id="ghRepo" placeholder="username/weekly-availability" autocomplete="off" required />
-            </label>
-            <label class="field">
-              <span>Branch</span>
-              <input type="text" id="ghBranch" value="main" placeholder="main" autocomplete="off" required />
-            </label>
-          </div>
-
-          <div class="form-row-2">
-            <label class="field">
-              <span>File Path</span>
-              <input type="text" id="ghPath" value="schedule.json" placeholder="schedule.json" autocomplete="off" required />
-            </label>
-            <label class="field">
-              <span>Commit Message</span>
-              <input type="text" id="ghMessage" value="Update weekly availability" autocomplete="off" />
-            </label>
-          </div>
-
-          <label class="field">
-            <span>GitHub Personal Access Token (Fine-grained, Contents: Read &amp; Write)</span>
-            <input type="password" id="ghToken" placeholder="github_pat_..." autocomplete="off" required />
-          </label>
-
-          <label class="checkbox-field">
-            <input type="checkbox" id="ghRemember" checked />
-            <span>Remember repo &amp; token in this browser</span>
-          </label>
-
-          <div id="ghStatusMsg" class="status-banner" hidden></div>
-
-          <div class="panel-actions">
-            <button type="button" id="clearGhCredsBtn" class="btn btn-ghost btn-sm">Clear saved token</button>
-            <button type="submit" id="ghPushBtn" class="btn btn-accent">Commit &amp; Publish Live</button>
-          </div>
-        </form>
-      </div>
-
-      <!-- Tab 2: Export / Import JSON -->
-      <div id="tab-export" class="modal-panel" hidden>
-        <p class="panel-intro">
-          Prefer updating manually? Download or copy <code>schedule.json</code> and replace it in your GitHub repository — GitHub Pages automatically redeploys on push.
-        </p>
-
-        <div class="export-actions">
-          <button type="button" id="downloadJsonBtn" class="btn btn-primary">Download schedule.json</button>
-          <button type="button" id="copyJsonBtn" class="btn btn-secondary">Copy JSON</button>
-          <label class="btn btn-secondary file-btn">
-            Import JSON
-            <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
-          </label>
-        </div>
-
-        <label class="field">
-          <span>Preview of <code>schedule.json</code></span>
-          <textarea id="jsonPreview" class="code-area" rows="11" readonly></textarea>
-        </label>
-      </div>
-
-      <!-- Tab 3: Schedule Settings -->
-      <div id="tab-settings" class="modal-panel" hidden>
-        <div class="form-stack">
-          <label class="field">
-            <span>Page Title</span>
-            <input type="text" id="settingTitle" placeholder="Weekly Availability" />
-          </label>
-
-          <label class="field">
-            <span>Subtitle</span>
-            <input type="text" id="settingSubtitle" placeholder="Live schedule (8:00 AM – 5:50 PM)" />
-          </label>
-
-          <div class="form-row-2">
-            <label class="field">
-              <span>Week Starts On</span>
-              <select id="settingWeekStart">
-                <option value="sun">Sunday</option>
-                <option value="mon">Monday</option>
-                <option value="sat">Saturday</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Quick Actions</span>
-              <div class="inline-actions">
-                <button type="button" id="clearAllCellsBtn" class="btn btn-danger-soft btn-sm">Clear all cells</button>
+              <div class="panel-actions">
+                <button type="button" id="clearGhCredsBtn" class="btn btn-ghost btn-sm">Clear saved token</button>
+                <button type="submit" id="ghPushBtn" class="btn btn-accent">Commit &amp; Publish Live</button>
               </div>
-            </label>
+            </form>
+          </details>
+        </div>
+
+        <!-- Section 4: Data & Reset -->
+        <div id="tab-export" class="modal-panel" hidden>
+          <div class="settings-section-head">
+            <h3>Data &amp; Reset</h3>
+            <p>Back up or restore your schedule file, or clear cells safely.</p>
           </div>
 
-          <div class="field">
-            <span>Visible Days</span>
-            <div id="visibleDaysCheckboxes" class="day-toggle-pills"></div>
+          <div class="settings-group">
+            <div class="settings-group-title">Backup &amp; Restore</div>
+            <div class="settings-card form-stack">
+              <div class="export-actions" style="margin:0;">
+                <button type="button" id="downloadJsonBtn" class="btn btn-primary btn-sm">Download schedule.json</button>
+                <button type="button" id="copyJsonBtn" class="btn btn-secondary btn-sm">Copy JSON</button>
+                <label class="btn btn-secondary btn-sm file-btn">
+                  Import JSON
+                  <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
+                </label>
+              </div>
+
+              <details class="advanced-details">
+                <summary>View raw <code>schedule.json</code></summary>
+                <textarea id="jsonPreview" class="code-area" rows="9" style="margin-top:10px;" readonly></textarea>
+              </details>
+            </div>
           </div>
 
-          <label class="checkbox-field">
-            <input type="checkbox" id="settingHideEdit" />
-            <span>Hide the "Update" button for visitors (you can still press <kbd>E</kbd> or add <code>?edit=1</code> to URL)</span>
-          </label>
+          <div class="settings-group">
+            <div class="settings-group-title danger-title">Danger Zone</div>
+            <div class="settings-card danger-card settings-rows">
+              <div class="setting-row">
+                <div class="setting-row-info">
+                  <strong>Reset unsaved changes</strong>
+                  <span>Discard local draft edits and reload the last published schedule</span>
+                </div>
+                <button type="button" id="modalResetDraftBtn" class="btn btn-secondary btn-sm">Reset draft</button>
+              </div>
 
-          <div class="panel-actions">
-            <button type="button" id="applySettingsBtn" class="btn btn-primary">Apply Settings</button>
+              <div class="setting-row">
+                <div class="setting-row-info">
+                  <strong>Clear entire schedule</strong>
+                  <span>Remove all assigned colors and slot notes across the week</span>
+                </div>
+                <button type="button" id="clearAllCellsBtn" class="btn btn-danger-soft btn-sm">Clear all</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+    </div>
+
+    <div class="modal-footer">
+      <span id="modalDraftStatus" class="modal-draft-status">All changes apply automatically</span>
+      <button type="button" id="doneModalBtn" class="btn btn-primary btn-sm">Done</button>
     </div>
   </div>
 
