@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Release tag (e.g. v1.1.0)"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
@@ -91,6 +91,14 @@ jobs:
           releaseName: "Weekly Availability ${{ inputs.tag || github.ref_name }}"
           releaseBody: |
             Lightweight desktop app for updating your Weekly Availability schedule — no Python, Git, or terminal required.
+
+            ### What's New
+            - **Empty default schedule & setup UI**: Starts with a clean empty state and quick actions to add custom time slots or load the 6 preset windows.
+            - **Custom time slots & visible days**: Add, edit, sort, enable/disable, or remove time slots with per-day selection.
+            - **Independent per-slot notes**: Add notes to any time slot with or without assigning a status color (`N` or the note icon).
+            - **Flexible status colors**: Simplified name + color statuses, scrollable status deck, and support for removing all custom colors while keeping built-in **No color**.
+            - **Redesigned Settings studio**: Live general settings, Time Slots manager, Publish panel, and Data & Reset controls.
+            - **Automatic end-of-week reset**: Optional setting to clear assigned colors and notes automatically when a new week starts.
 
             ### Download
             - **Windows**: `.msi` or `-setup.exe`
