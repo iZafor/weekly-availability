@@ -448,7 +448,7 @@ function normalizeData(raw) {
     profile: { ...base.profile, ...(raw.profile || {}) },
     settings: { ...base.settings, ...(raw.settings || {}) },
     slots: Array.isArray(raw.slots) && raw.slots.length ? raw.slots : base.slots,
-    statuses: Array.isArray(raw.statuses) && raw.statuses.length ? raw.statuses : base.statuses,
+    statuses: Array.isArray(raw.statuses) ? raw.statuses : base.statuses,
     grid: raw.grid && typeof raw.grid === "object" ? raw.grid : {},
     notes: raw.notes && typeof raw.notes === "object" ? raw.notes : {},
     updatedAt: raw.updatedAt || base.updatedAt
@@ -532,10 +532,12 @@ function renderHeader() {
   dom.weekRangePill.textContent = formatWeekRange(weekStartDate, weekEndDate);
 
   // Swatch preview cluster inside Color Guide button
-  dom.guideSwatchCluster.innerHTML = state.data.statuses
-    .slice(0, 4)
-    .map((s) => `<span style="background:${sanitizeColor(s.color)}"></span>`)
-    .join("");
+  dom.guideSwatchCluster.innerHTML = state.data.statuses.length
+    ? state.data.statuses
+        .slice(0, 4)
+        .map((s) => `<span style="background:${sanitizeColor(s.color)}"></span>`)
+        .join("")
+    : `<span style="background:var(--border-strong)"></span>`;
 
   // Edit button visibility (strictly disabled on hosted/GitHub Pages)
   const hideBtn = !CAN_EDIT || (Boolean(state.data.settings?.hideEditButton) && !state.editMode);
@@ -732,7 +734,12 @@ function renderStatusDeck() {
     `
     : "";
 
-  dom.statusChips.innerHTML = chipsHtml + toolsHtml;
+  const noColorDeckHtml =
+    !isEditing && state.data.statuses.length === 0
+      ? `<span class="status-chip eraser-chip" aria-disabled="true" style="cursor:default;opacity:0.75;"><span>No color</span></span>`
+      : "";
+
+  dom.statusChips.innerHTML = chipsHtml + noColorDeckHtml + toolsHtml;
   renderBalanceBar(dom.weeklyBalanceBar, stats);
 }
 
@@ -1077,11 +1084,7 @@ function renderColorGuideDrawer() {
               data-field="label"
               data-status-id="${escapeHtml(s.id)}"
             />
-            ${
-              state.data.statuses.length > 1
-                ? `<button type="button" class="btn btn-danger-soft btn-xs" data-delete-status="${escapeHtml(s.id)}" title="Remove status">Remove</button>`
-                : ""
-            }
+            <button type="button" class="btn btn-danger-soft btn-xs" data-delete-status="${escapeHtml(s.id)}" title="Remove status">Remove</button>
           </div>
           <div class="preset-swatches">${presetsHtml}</div>
           <div class="guide-card-stats">${count} slots · ${hrs} this week</div>
@@ -1089,6 +1092,23 @@ function renderColorGuideDrawer() {
       `;
     })
     .join("");
+
+  // Built-in non-removable "No color" entry at the bottom of Color Guide
+  const uncoloredCount = Math.max(
+    0,
+    stats.totalCells - Object.values(stats.counts).reduce((sum, n) => sum + n, 0)
+  );
+  dom.drawerStatusList.innerHTML += `
+    <div class="guide-card" style="--card-color:var(--border-strong);border-style:dashed;">
+      <div class="guide-card-top">
+        <div class="guide-card-title-row">
+          <span class="guide-swatch-lg" style="background:transparent;border:1.5px dashed var(--border-strong);" aria-hidden="true"></span>
+          <span class="guide-card-name">No color</span>
+        </div>
+        <span class="guide-card-stats">${uncoloredCount} slots · Default</span>
+      </div>
+    </div>
+  `;
 }
 
 /* ---------- Contextual Floating Cell Popover ---------- */
@@ -1856,8 +1876,8 @@ function setEditMode(enabled) {
   closeCellPopover();
   if (enabled) {
     state.spotlightStatusId = null;
-    if (!state.activeBrushId && state.data.statuses[0]) {
-      state.activeBrushId = state.data.statuses[0].id;
+    if (!state.activeBrushId) {
+      state.activeBrushId = state.data.statuses[0]?.id || "__note__";
     }
   }
   renderAll();
@@ -2123,9 +2143,9 @@ function bindEvents() {
       return;
     }
 
-    // Delete status in Edit Mode
+    // Delete status in Edit Mode (all custom colors can be removed; only "No color" remains)
     const delBtn = e.target.closest("[data-delete-status]");
-    if (delBtn && state.editMode && state.data.statuses.length > 1) {
+    if (delBtn && state.editMode) {
       const sid = delBtn.dataset.deleteStatus;
       state.data.statuses = state.data.statuses.filter((s) => s.id !== sid);
       // Clean references in grid
@@ -2137,7 +2157,7 @@ function bindEvents() {
         }
       }
       if (state.activeBrushId === sid) {
-        state.activeBrushId = state.data.statuses[0]?.id || null;
+        state.activeBrushId = state.data.statuses[0]?.id || "__note__";
       }
       markDraftDirty();
       renderAll();
@@ -2538,7 +2558,7 @@ async function init() {
     const params = new URLSearchParams(window.location.search);
     if (IS_DESKTOP_APP || params.get("edit") === "1") {
       state.editMode = true;
-      state.activeBrushId = state.data.statuses[0]?.id || null;
+      state.activeBrushId = state.data.statuses[0]?.id || "__note__";
     }
   } else {
     state.data = deepClone(state.publishedData);
