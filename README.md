@@ -1,8 +1,22 @@
 # Weekly Availability
 
-A lightweight, zero-build static web app showing your current week's availability across six **1h 30m** windows from **8:00 AM to 5:50 PM**, designed for effortless **GitHub Pages** deployment and instant status updates.
+A lightweight, zero-build static web app for sharing your weekly availability on **GitHub Pages**, with local-only visual editing, a cross-platform **Tauri** desktop app, and 1-click publishing.
 
-## Time Windows
+## Features
+
+- **Empty-by-Default & Customizable Time Slots**: Starts with a clean empty-state schedule until you add your own time slots. Configure custom start/end times, per-day slot availability, visible days, or load the 6 built-in **1h 30m** preset windows (8:00 AM – 5:50 PM) in one click.
+- **Current Week Awareness**: Automatically displays the current week's dates (configurable to start on Sat, Sun, or Mon), highlights **Today**, and pulses a live **NOW** indicator on the active time window with a real-time header status pill.
+- **Interactive Color Deck & Color Guide**:
+  - In View Mode, click any status chip to **spotlight** matching slots across the week with a live slot count badge.
+  - Open **Color Guide** (`G` in Edit Mode) for a visual breakdown of weekly hours per status, live color/name editing, or remove all custom colors while keeping the built-in **No color** default.
+- **Independent Per-Slot Notes**: Add notes to any time slot independently of its color using the **Note** tool (`N`), clicking a cell's note icon, or right-clicking a cell in Edit Mode.
+- **Fast Visual Editing**: Press `E` (or click **Update** / open `?edit=1`) locally to click or click-and-drag across cells to paint statuses, or use **Clear color** without erasing notes.
+- **Automatic End-of-Week Reset**: Optional setting under **Settings → General** to automatically clear assigned colors and notes when a new week begins (while keeping your time slots and color palette intact).
+- **Week & Day Views + Dark Mode**: Responsive weekly grid with a mobile-friendly Day view and light/dark theme toggle (`D`).
+
+## Preset Time Windows
+
+When setting up your schedule, you can create custom windows or click **Load Preset Slots** / **Presets** for six 1h 30m windows:
 
 | Slot | Window | Duration |
 | :--- | :--- | :--- |
@@ -12,16 +26,6 @@ A lightweight, zero-build static web app showing your current week's availabilit
 | `s4` | 1:00 PM – 2:30 PM | 1h 30m |
 | `s5` | 2:40 PM – 4:10 PM | 1h 30m |
 | `s6` | 4:20 PM – 5:50 PM | 1h 30m |
-
-## Features
-
-- **Current Week Awareness**: Automatically displays the current week's dates, highlights **Today**, and pulses a live **NOW** indicator on the active time window (with a real-time status badge in the header).
-- **Interactive Color Deck & Slide-Over Color Guide**:
-  - Hover status chips to read what each color means, or click one to **spotlight** matching windows across the week.
-  - Open the **Color Guide** (`G`) for a full visual breakdown of weekly hours per color, detailed explanations, and live color/label/meaning customization in Edit Mode.
-  - Click any cell for a contextual details popover (or right-click / click `•••` in Edit Mode for an inline swatch picker + optional cell note).
-- **Fast Visual Editing**: Press `E` (or click **Update** / open `?edit=1`) to paint cells by clicking or **click-and-dragging** across the grid using number keys `1`–`9` (and `0` to clear).
-- **Week & Day Views + Dark Mode**: Responsive grid with a mobile-friendly Day view and light/dark theme toggle (`D`).
 
 ## Deploy to GitHub Pages (1 Minute)
 
@@ -43,7 +47,7 @@ A tiny (~5–10 MB) standalone **Tauri** app for **Windows, macOS, and Linux** �
 2. **Use the app**:
    - Double-click **Weekly Availability** — it opens straight into Edit Mode and automatically syncs your latest live schedule.
    - First time only: click **Connect & Publish** (your repository is already pre-filled) and paste a GitHub fine-grained access key (**Contents: Read and write** on this repo).
-   - Anytime after: paint your cells and click **Publish Live** (1 click).
+   - Anytime after: update your schedule and click **Publish Live** (1 click).
 
 ### Option 2: 1-Click Publish with `serve.py` (Local Dev)
 Run the included zero-dependency local server:
@@ -53,9 +57,22 @@ python3 serve.py
 ```
 
 It automatically opens the app in Edit Mode (`http://127.0.0.1:8000/?edit=1`):
-1. Click or drag cells to paint statuses (and customize colors in **Color Guide**).
+1. Add time slots (or load presets), customize colors in **Color Guide**, and click or drag cells to paint statuses or add notes.
 2. Click **Publish Live** (1 click) — saves `schedule.json`, commits, and pushes using your existing local `git` credentials (no GitHub tokens to create or paste).
    - Or click **Save** (`Ctrl+S` / `Cmd+S`) to save `schedule.json` to disk without pushing yet.
 
 ### Option 3: Plain Static Server or Direct Edit
 - Run `python3 -m http.server 8000` and click **Save & Publish → Save schedule.json** (overwrites `schedule.json` via File System Access API), or edit `schedule.json` directly and push to `main`.
+
+## Testing
+
+```bash
+# JavaScript unit tests (Node 20+)
+node --test tests/*.test.mjs
+
+# Local server unit tests
+python3 -m unittest tests/test_serve.py -v
+
+# Playwright E2E tests (requires playwright + chromium)
+python3 -m unittest tests/test_e2e.py -v
+```
