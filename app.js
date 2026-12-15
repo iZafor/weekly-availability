@@ -257,6 +257,15 @@ function sanitizeColor(hex) {
   return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : "#64748B";
 }
 
+function getContrastText(hex) {
+  const clean = sanitizeColor(hex).slice(1);
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? "#18181b" : "#ffffff";
+}
+
 function getOrderedVisibleDays() {
   const startKey = state.data.settings?.weekStart || "sun";
   const startIdx = Math.max(0, DAY_META.findIndex((d) => d.key === startKey));
@@ -548,9 +557,14 @@ function renderHeader() {
   document.body.classList.toggle("hide-edit-btn", hideBtn);
 
   if (dom.footerHint) {
-    dom.footerHint.innerHTML = CAN_EDIT
-      ? "Press <kbd>E</kbd> to edit · <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme"
-      : "Press <kbd>G</kbd> for Color Guide · <kbd>D</kbd> for theme";
+    if (CAN_EDIT && state.editMode) {
+      dom.footerHint.innerHTML =
+        "Press <kbd>E</kbd> to finish · <kbd>G</kbd> for Color Guide · <kbd>1</kbd>–<kbd>9</kbd> colors · <kbd>0</kbd> clear · <kbd>N</kbd> note · <kbd>D</kbd> theme";
+    } else if (CAN_EDIT) {
+      dom.footerHint.innerHTML = "Press <kbd>E</kbd> to update · <kbd>D</kbd> for theme";
+    } else {
+      dom.footerHint.innerHTML = "Press <kbd>D</kbd> for theme";
+    }
   }
 
   // Update toolbar buttons based on desktop app vs local publish server (serve.py)
@@ -652,22 +666,11 @@ function renderBalanceBar(containerEl, stats) {
   containerEl.innerHTML = segments;
 }
 
-function countVisibleNotes() {
-  const visibleDays = getOrderedVisibleDays();
-  let total = 0;
-  for (const day of visibleDays) {
-    for (const slot of getSlotsForDay(day.key)) {
-      if (getCellNote(day.key, slot.id)) total += 1;
-    }
-  }
-  return total;
-}
-
 const NOTE_ICON_SVG = `<svg class="icon-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"></path><path d="M15 3v6h6"></path><path d="M8 13h8"></path><path d="M8 17h5"></path></svg>`;
 
 function renderStatusDeck() {
   const stats = computeStatusStats();
-  const isEditing = state.editMode;
+  const isEditing = CAN_EDIT && state.editMode;
 
   dom.deckSubHint.textContent = isEditing
     ? state.activeBrushId === "__note__"
@@ -688,6 +691,10 @@ function renderStatusDeck() {
         : state.spotlightStatusId === s.id;
       const isDimmed = !isEditing && state.spotlightStatusId && state.spotlightStatusId !== s.id;
       const keyHint = isEditing && idx < 9 ? `<span class="chip-key">${idx + 1}</span>` : "";
+      const viewCountBadge =
+        !isEditing && isActive
+          ? `<span class="chip-count" style="color:${getContrastText(color)}" aria-label="${count} ${count === 1 ? "slot" : "slots"}">${count}</span>`
+          : "";
 
       return `
         <button
@@ -699,14 +706,13 @@ function renderStatusDeck() {
         >
           <span class="chip-swatch" aria-hidden="true"></span>
           <span>${escapeHtml(s.label)}</span>
-          <span class="chip-count">${count}</span>
+          ${viewCountBadge}
           ${keyHint}
         </button>
       `;
     })
     .join("");
 
-  const noteCount = countVisibleNotes();
   const toolsHtml = isEditing
     ? `
       <button
@@ -718,7 +724,6 @@ function renderStatusDeck() {
       >
         ${NOTE_ICON_SVG}
         <span>Note</span>
-        <span class="chip-count">${noteCount}</span>
         <span class="chip-key">N</span>
       </button>
       <button
@@ -1046,7 +1051,7 @@ function renderColorGuideDrawer() {
                 <span class="guide-swatch-lg" aria-hidden="true"></span>
                 <span class="guide-card-name">${escapeHtml(s.label)}</span>
               </div>
-              <span class="guide-card-stats">${count} slots · ${hrs}</span>
+              <span class="guide-card-stats">${count} ${count === 1 ? "slot" : "slots"} · ${hrs}</span>
             </div>
           </div>
         `;
@@ -1087,7 +1092,7 @@ function renderColorGuideDrawer() {
             <button type="button" class="btn btn-danger-soft btn-xs" data-delete-status="${escapeHtml(s.id)}" title="Remove status">Remove</button>
           </div>
           <div class="preset-swatches">${presetsHtml}</div>
-          <div class="guide-card-stats">${count} slots · ${hrs} this week</div>
+          <div class="guide-card-stats">${count} ${count === 1 ? "slot" : "slots"} · ${hrs} this week</div>
         </div>
       `;
     })
@@ -1105,7 +1110,7 @@ function renderColorGuideDrawer() {
           <span class="guide-swatch-lg" style="background:transparent;border:1.5px dashed var(--border-strong);" aria-hidden="true"></span>
           <span class="guide-card-name">No color</span>
         </div>
-        <span class="guide-card-stats">${uncoloredCount} slots · Default</span>
+        <span class="guide-card-stats">${uncoloredCount} ${uncoloredCount === 1 ? "slot" : "slots"} · Default</span>
       </div>
     </div>
   `;
@@ -2490,21 +2495,24 @@ function bindEvents() {
     if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
 
     const lower = e.key.toLowerCase();
+    const isUpdating = CAN_EDIT && state.editMode;
+    const hasOverlayOpen = !dom.appModal.hidden || !dom.colorGuideDrawer.hidden || !dom.cellPopover.hidden;
+
     if (lower === "e" && CAN_EDIT) {
       e.preventDefault();
       setEditMode(!state.editMode);
-    } else if (lower === "g") {
+    } else if (lower === "g" && isUpdating && dom.appModal.hidden && dom.cellPopover.hidden) {
       e.preventDefault();
       if (dom.colorGuideDrawer.hidden) openColorGuide();
       else closeColorGuide();
     } else if (lower === "d") {
       e.preventDefault();
       toggleTheme();
-    } else if (state.editMode && lower === "n") {
+    } else if (isUpdating && !hasOverlayOpen && lower === "n") {
       e.preventDefault();
       state.activeBrushId = "__note__";
       renderStatusDeck();
-    } else if (state.editMode && /^[0-9]$/.test(e.key)) {
+    } else if (isUpdating && !hasOverlayOpen && /^[0-9]$/.test(e.key)) {
       if (e.key === "0") {
         state.activeBrushId = "__eraser__";
         renderStatusDeck();

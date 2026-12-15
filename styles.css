@@ -548,13 +548,24 @@ textarea:focus-visible,
 }
 
 .chip-count {
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  font-weight: 500;
-  padding: 1px 6px;
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--chip-color) 14%, var(--surface));
-  color: var(--text-muted);
+  background: var(--chip-color);
+  border: 2px solid var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
 }
 
 .chip-key {
@@ -2267,8 +2278,8 @@ kbd {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    padding: 2px 2px 4px;
-    margin: -2px -2px -4px;
+    padding: 9px 6px 4px;
+    margin: -7px -2px -4px;
     gap: 7px;
   }
 

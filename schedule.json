@@ -1,7 +1,7 @@
 {
   "profile": {
     "title": "Weekly Availability",
-    "subtitle": "Live schedule across 1h 30m windows (8:00 AM – 5:50 PM)",
+    "subtitle": "",
     "timezone": "auto"
   },
   "settings": {
@@ -19,19 +19,9 @@
   },
   "slots": [
     {
-      "id": "s1",
-      "start": "08:00",
-      "end": "09:30"
-    },
-    {
-      "id": "s2",
-      "start": "09:40",
-      "end": "11:10"
-    },
-    {
       "id": "s3",
-      "start": "11:20",
-      "end": "12:50"
+      "start": "11:00",
+      "end": "12:00"
     },
     {
       "id": "s4",
@@ -51,16 +41,27 @@
   ],
   "statuses": [
     {
-      "id": "status_mximlar6",
-      "label": "Custom Status",
-      "color": "#0EA5E9"
+      "id": "status_mxo43uli",
+      "label": "Avilable",
+      "color": "#10B981"
+    },
+    {
+      "id": "status_mxo48rl8",
+      "label": "Busy",
+      "color": "#EF4444"
     }
   ],
   "grid": {
-    "fri": {}
+    "fri": {},
+    "mon": {},
+    "tue": {
+      "s4": "status_mxo43uli",
+      "s5": "status_mxo48rl8",
+      "s6": "status_mxo48rl8"
+    }
   },
   "notes": {
-    "sun:s1": "Buy apple"
+    "tue:s4": "All the time"
   },
-  "updatedAt": "2026-12-14T19:26:33.534Z"
+  "updatedAt": "2026-12-15T03:02:45.753Z"
 }
