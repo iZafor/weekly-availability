@@ -15,7 +15,29 @@ permissions:
   contents: write
 
 jobs:
+  verify:
+    name: Verify tests & web bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run JavaScript unit tests
+        run: node --test tests/*.test.mjs
+
+      - name: Verify desktop web bundle preparation
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: node desktop/prepare-web.mjs
+
   build-desktop:
+    needs: verify
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +61,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -53,13 +77,14 @@ jobs:
 
       - name: Install Tauri CLI
         working-directory: desktop
-        run: npm install
+        run: npm ci
 
       - name: Build and attach desktop installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         with:
           projectPath: desktop
           tagName: ${{ inputs.tag || github.ref_name }}
@@ -75,7 +100,7 @@ jobs:
             ### First-Time Setup
             1. Open **Weekly Availability**.
             2. Click **Connect & Publish** and paste your GitHub fine-grained access key (scoped to this repository with **Contents: Read and write**).
-            3. Paint your schedule and click **Publish Live** anytime!
+            3. Add your time slots and statuses, then click **Publish Live** anytime!
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

@@ -8,6 +8,8 @@ on:
       - "tests/**"
       - "serve.py"
       - "README.md"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -28,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Run JavaScript unit tests
+        run: node --test tests/*.test.mjs
       - name: Stage static web files
         run: |
           mkdir -p _site

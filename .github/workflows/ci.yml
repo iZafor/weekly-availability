@@ -1,0 +1,68 @@
+name: CI Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-and-server:
+    name: Unit, Server & Bundle Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run JavaScript unit tests
+        run: node --test tests/*.test.mjs
+
+      - name: Run local server unit tests
+        run: python3 -m unittest tests/test_serve.py -v
+
+      - name: Verify desktop web bundle preparation
+        run: |
+          node desktop/prepare-web.mjs
+          test -f desktop/web-dist/index.html
+          test -f desktop/web-dist/app.js
+          test -f desktop/web-dist/schedule.json
+          test -f desktop/web-dist/desktop-config.json
+          test -d desktop/web-dist/js
+
+  e2e:
+    name: Playwright E2E Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright & Chromium
+        run: |
+          python3 -m pip install --upgrade pip playwright
+          python3 -m playwright install --with-deps chromium
+
+      - name: Run Playwright E2E tests
+        run: python3 -m unittest tests/test_e2e.py -v
