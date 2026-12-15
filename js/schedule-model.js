@@ -74,6 +74,31 @@ export function isScheduleEmpty(data) {
   return !Array.isArray(data?.slots) || data.slots.length === 0;
 }
 
+export function hasScheduleEntries(data) {
+  const hasGrid = Object.values(data?.grid || {}).some(
+    (dayMap) => dayMap && Object.values(dayMap).some(Boolean)
+  );
+  if (hasGrid) return true;
+  return Object.values(data?.notes || {}).some((note) => String(note ?? "").trim().length > 0);
+}
+
+export function shouldResetScheduleForNewWeek(data, now = new Date()) {
+  if (!data?.settings?.resetAtWeekEnd) return false;
+  if (!data.updatedAt) return false;
+  const updatedDate = new Date(data.updatedAt);
+  if (Number.isNaN(updatedDate.getTime())) return false;
+  const { weekStartDate } = getCurrentWeekDates(data, now);
+  return updatedDate.getTime() < weekStartDate.getTime();
+}
+
+export function applyWeeklyResetIfNeeded(data, now = new Date()) {
+  if (!shouldResetScheduleForNewWeek(data, now)) return false;
+  if (!hasScheduleEntries(data)) return false;
+  data.grid = {};
+  data.notes = {};
+  return true;
+}
+
 export function normalizeData(raw) {
   const base = deepClone(DEFAULT_DATA);
   if (!raw || typeof raw !== "object") return base;

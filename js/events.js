@@ -633,6 +633,11 @@ function bindModalEvents() {
     renderHeader();
   });
 
+  dom.settingResetAtWeekEnd.addEventListener("change", (e) => {
+    state.data.settings.resetAtWeekEnd = e.target.checked;
+    markDraftDirty();
+  });
+
   dom.modalResetDraftBtn.addEventListener("click", () => {
     if (!state.hasDraft) return;
     if (!confirm("Reset your unsaved draft back to the published schedule?")) return;

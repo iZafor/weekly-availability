@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { DEFAULT_DATA, PRESET_SLOTS } from "../js/constants.js";
 import {
+  applyWeeklyResetIfNeeded,
   computeStatusStats,
   createNextSlot,
   decodeBase64Utf8,
@@ -23,6 +24,7 @@ import {
   getSlotsForDay,
   getStatusById,
   getVisibleSlotsForDays,
+  hasScheduleEntries,
   isScheduleEmpty,
   isSlotActiveOnDay,
   isSlotEnabled,
@@ -33,6 +35,7 @@ import {
   sanitizeColor,
   setCellNoteInData,
   setCellStatusInData,
+  shouldResetScheduleForNewWeek,
   sortSlotsByTime,
   toggleSlotAllDaysInData,
   toggleSlotDayInData,
@@ -303,5 +306,54 @@ describe("Schedule mutations & color/note independence", () => {
     }
     assert.equal(isScheduleEmpty(data), true);
     assert.equal(removeSlotFromData(data, "missing"), false);
+  });
+
+  it("resets grid and notes at the end of the week only when enabled and a new week begins", () => {
+    const makeSample = (weekStart, resetAtWeekEnd, updatedAt) => ({
+      profile: { title: "Weekly Availability", subtitle: "", timezone: "auto" },
+      settings: {
+        weekStart,
+        visibleDays: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
+        hideEditButton: false,
+        resetAtWeekEnd
+      },
+      slots: deepClone(PRESET_SLOTS),
+      statuses: [{ id: "avail", label: "Available", color: "#10B981" }],
+      grid: { tue: { s1: "avail" } },
+      notes: { "tue:s1": "Standup" },
+      updatedAt
+    });
+
+    // Disabled -> never resets even in a later week
+    const disabled = makeSample("sun", false, new Date(2026, 11, 15, 10, 0).toISOString());
+    assert.equal(shouldResetScheduleForNewWeek(disabled, new Date(2026, 11, 21, 9, 0)), false);
+    assert.equal(applyWeeklyResetIfNeeded(disabled, new Date(2026, 11, 21, 9, 0)), false);
+    assert.equal(hasScheduleEntries(disabled), true);
+
+    // Same week (Sat Dec 19, 23:59 with weekStart sun) -> does not reset
+    const sameWeek = makeSample("sun", true, new Date(2026, 11, 15, 10, 0).toISOString());
+    assert.equal(applyWeeklyResetIfNeeded(sameWeek, new Date(2026, 11, 19, 23, 59)), false);
+    assert.equal(hasScheduleEntries(sameWeek), true);
+
+    // Next week starts (Sun Dec 20, 00:00 with weekStart sun) -> clears grid & notes, keeps slots & statuses
+    assert.equal(applyWeeklyResetIfNeeded(sameWeek, new Date(2026, 11, 20, 0, 0)), true);
+    assert.deepEqual(sameWeek.grid, {});
+    assert.deepEqual(sameWeek.notes, {});
+    assert.equal(sameWeek.slots.length, PRESET_SLOTS.length);
+    assert.equal(sameWeek.statuses.length, 1);
+
+    // Already empty -> returns false
+    assert.equal(applyWeeklyResetIfNeeded(sameWeek, new Date(2026, 11, 20, 0, 5)), false);
+
+    // Respects Monday week start: Sun Dec 20 is still same week as Tue Dec 15; Mon Dec 21 resets
+    const monStart = makeSample("mon", true, new Date(2026, 11, 15, 10, 0).toISOString());
+    assert.equal(applyWeeklyResetIfNeeded(monStart, new Date(2026, 11, 20, 23, 59)), false);
+    assert.equal(applyWeeklyResetIfNeeded(monStart, new Date(2026, 11, 21, 0, 0)), true);
+    assert.deepEqual(monStart.grid, {});
+    assert.deepEqual(monStart.notes, {});
+
+    // Missing or invalid updatedAt -> does not reset
+    const noTimestamp = makeSample("sun", true, "");
+    assert.equal(applyWeeklyResetIfNeeded(noTimestamp, new Date(2026, 11, 20, 9, 0)), false);
   });
 });

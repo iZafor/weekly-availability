@@ -1,13 +1,14 @@
 import { STORAGE_KEYS } from "./constants.js";
 import { CAN_EDIT, IS_DESKTOP_APP, derivePagesUrlFromRepo } from "./env.js";
 import {
+  applyWeeklyResetIfNeeded,
   decodeBase64Utf8,
   deepClone,
   encodeBase64Utf8,
   escapeHtml,
   normalizeData
 } from "./schedule-model.js";
-import { clearDraft, dom, getSavedGitHubCreds, showToast, state } from "./state.js";
+import { clearDraft, dom, getSavedGitHubCreds, markDraftDirty, showToast, state } from "./state.js";
 import { renderHeader } from "./render.js";
 import { openModal, populateModalFields, renderAll } from "./overlays.js";
 
@@ -208,12 +209,22 @@ export async function syncFromGitHub(silent = false) {
     }
 
     state.publishedData = normalizeData(remoteData);
-    if (!state.hasDraft || !silent) {
+    const didReset = applyWeeklyResetIfNeeded(state.publishedData);
+    const shouldReplaceData = !state.hasDraft || !silent;
+    if (shouldReplaceData) {
       state.data = deepClone(state.publishedData);
-      clearDraft();
+      if (didReset) {
+        markDraftDirty();
+      } else {
+        clearDraft();
+      }
       renderAll();
     }
-    if (!silent) showToast("Synced latest live schedule");
+    if (didReset && shouldReplaceData) {
+      showToast("New week started — schedule cleared");
+    } else if (!silent) {
+      showToast("Synced latest live schedule");
+    }
     return true;
   } catch {
     if (!silent) showToast("Offline — using local schedule");

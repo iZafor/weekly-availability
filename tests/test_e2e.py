@@ -43,6 +43,22 @@ FIXTURE_SCHEDULE = {
 }
 
 
+EMPTY_SCHEDULE = {
+    "profile": {"title": "Weekly Availability", "subtitle": "", "timezone": "auto"},
+    "settings": {
+        "weekStart": "sun",
+        "visibleDays": ["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
+        "hideEditButton": False,
+        "resetAtWeekEnd": False,
+    },
+    "slots": [],
+    "statuses": [],
+    "grid": {},
+    "notes": {},
+    "updatedAt": "",
+}
+
+
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -195,6 +211,15 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
             page.locator("#settingTitle").fill("Office Hours")
             self.assertEqual(page.locator("#profileTitle").inner_text(), "Office Hours")
 
+            # Reset at end of week toggle & dynamic week-start hint
+            self.assertIn("Sunday", page.locator("#settingResetWeekHint").inner_text())
+            page.locator('[data-week-start="mon"]').click()
+            self.assertIn("Monday", page.locator("#settingResetWeekHint").inner_text())
+            page.locator('[data-week-start="sun"]').click()
+            self.assertFalse(page.locator("#settingResetAtWeekEnd").is_checked())
+            page.locator("#settingResetAtWeekEnd").check(force=True)
+            self.assertTrue(page.locator("#settingResetAtWeekEnd").is_checked())
+
             # Switch to Time Slots tab -> toggle Visible Days live + add per-day custom slot
             page.locator('.modal-tab[data-tab="slots"]').click()
             self.assertTrue(page.locator("#tab-slots #visibleDaysCheckboxes").is_visible())
@@ -254,6 +279,13 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
             url = route.request.url
             if url.startswith("https://izafor.github.io/weekly-availability"):
                 rel = url.split("/weekly-availability", 1)[1].split("?")[0].lstrip("/") or "index.html"
+                if rel == "schedule.json":
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(EMPTY_SCHEDULE),
+                    )
+                    return
                 fp = ROOT / rel
                 if fp.exists():
                     route.fulfill(
@@ -292,10 +324,18 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
         page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
 
         def allow_local(route):
-            if "127.0.0.1" in route.request.url:
-                route.continue_()
-            else:
+            url = route.request.url
+            if "127.0.0.1" not in url:
                 route.abort()
+                return
+            if url.split("?")[0].endswith("/schedule.json"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(EMPTY_SCHEDULE),
+                )
+                return
+            route.continue_()
 
         try:
             page.route("**/*", allow_local)
@@ -363,6 +403,13 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
                 )
                 return
             if "127.0.0.1" in url:
+                if url.split("?")[0].endswith("/schedule.json"):
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(EMPTY_SCHEDULE),
+                    )
+                    return
                 route.continue_()
                 return
             route.abort()
@@ -388,6 +435,49 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
             page.wait_for_timeout(200)
             self.assertEqual(len(put_calls), 2)
             self.assertFalse(page.locator("#appModal").is_visible())
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_auto_reset_at_week_end_clears_stale_week_on_load(self):
+        stale_schedule = json.loads(json.dumps(FIXTURE_SCHEDULE))
+        stale_schedule["settings"]["resetAtWeekEnd"] = True
+        # Timestamp well before the current week
+        stale_schedule["updatedAt"] = "2020-01-01T12:00:00.000Z"
+
+        page = self.browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
+
+        def serve_stale(route):
+            url = route.request.url
+            if "127.0.0.1" not in url:
+                route.abort()
+                return
+            if url.split("?")[0].endswith("/schedule.json"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(stale_schedule),
+                )
+                return
+            route.continue_()
+
+        try:
+            page.route("**/*", serve_stale)
+            page.goto(f"http://127.0.0.1:{self.port}/?edit=1", wait_until="domcontentloaded")
+            page.wait_for_selector(".slot-cell")
+
+            # Time slots and status colors are preserved, while last week's cell colors and notes are cleared
+            self.assertEqual(page.locator(".time-cell").count(), 3)
+            self.assertEqual(page.locator(".slot-cell.has-status").count(), 0)
+            self.assertEqual(page.locator(".slot-cell.has-note").count(), 0)
+            self.assertTrue(page.locator("#draftBadge").is_visible())
+            self.assertIn("New week started", page.locator("#toast").inner_text())
+
+            # Toggle reflects enabled state in Settings
+            page.locator("#settingsBtn").click()
+            self.assertTrue(page.locator("#settingResetAtWeekEnd").is_checked())
             self.assertEqual(errors, [], f"Runtime errors: {errors}")
         finally:
             page.close()

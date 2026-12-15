@@ -1,7 +1,13 @@
 import { DEFAULT_DATA, STORAGE_KEYS } from "./js/constants.js";
 import { CAN_EDIT, IS_DESKTOP_APP } from "./js/env.js";
-import { deepClone, getLiveSlotInfo, normalizeData } from "./js/schedule-model.js";
-import { initTheme, state } from "./js/state.js";
+import {
+  applyWeeklyResetIfNeeded,
+  deepClone,
+  getCurrentWeekDates,
+  getLiveSlotInfo,
+  normalizeData
+} from "./js/schedule-model.js";
+import { initTheme, markDraftDirty, showToast, state } from "./js/state.js";
 import { renderLiveClockAndStatus, renderSchedule } from "./js/render.js";
 import { renderAll } from "./js/overlays.js";
 import { detectLocalServer, syncFromGitHub } from "./js/publish.js";
@@ -25,18 +31,28 @@ async function init() {
   }
 
   state.publishedData = normalizeData(loaded);
+  const publishedReset = applyWeeklyResetIfNeeded(state.publishedData);
+  let autoResetOnLoad = false;
 
   if (CAN_EDIT) {
+    let loadedFromDraft = false;
     try {
       const savedDraft = localStorage.getItem(STORAGE_KEYS.DRAFT);
       if (savedDraft) {
         state.data = normalizeData(JSON.parse(savedDraft));
         state.hasDraft = true;
+        loadedFromDraft = true;
       } else {
         state.data = deepClone(state.publishedData);
       }
     } catch {
       state.data = deepClone(state.publishedData);
+    }
+
+    const draftReset = loadedFromDraft ? applyWeeklyResetIfNeeded(state.data) : false;
+    autoResetOnLoad = draftReset || (!loadedFromDraft && publishedReset);
+    if (autoResetOnLoad) {
+      markDraftDirty();
     }
 
     const params = new URLSearchParams(window.location.search);
@@ -64,6 +80,9 @@ async function init() {
 
   bindEvents();
   renderAll();
+  if (autoResetOnLoad) {
+    showToast("New week started — schedule cleared");
+  }
 
   if (IS_DESKTOP_APP) {
     syncFromGitHub(true);
@@ -71,13 +90,29 @@ async function init() {
     detectLocalServer();
   }
 
+  const getWeekStartStamp = () => getCurrentWeekDates(state.data).weekStartDate.getTime();
   const getLiveKey = () => {
     const live = getLiveSlotInfo(state.data);
-    return `${live.todayKey}:${live.state}:${live.slot?.id || live.nextSlot?.id || ""}`;
+    return `${getWeekStartStamp()}:${live.todayKey}:${live.state}:${live.slot?.id || live.nextSlot?.id || ""}`;
   };
+  let lastWeekStart = getWeekStartStamp();
   let lastLiveKey = getLiveKey();
 
   setInterval(() => {
+    const nextWeekStart = getWeekStartStamp();
+    if (nextWeekStart !== lastWeekStart) {
+      lastWeekStart = nextWeekStart;
+      applyWeeklyResetIfNeeded(state.publishedData);
+      const didReset = applyWeeklyResetIfNeeded(state.data);
+      if (didReset && CAN_EDIT) {
+        markDraftDirty();
+        showToast("New week started — schedule cleared");
+      }
+      renderAll();
+      lastLiveKey = getLiveKey();
+      return;
+    }
+
     renderLiveClockAndStatus();
     const nextKey = getLiveKey();
     if (nextKey !== lastLiveKey) {

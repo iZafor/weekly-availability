@@ -47,7 +47,8 @@ export const DEFAULT_DATA = {
   settings: {
     weekStart: "sun",
     visibleDays: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
-    hideEditButton: false
+    hideEditButton: false,
+    resetAtWeekEnd: false
   },
   slots: [],
   statuses: [],

@@ -119,6 +119,8 @@ export function queryDom() {
     settingTitle: byId("settingTitle"),
     settingSubtitle: byId("settingSubtitle"),
     settingWeekStartGroup: byId("settingWeekStartGroup"),
+    settingResetAtWeekEnd: byId("settingResetAtWeekEnd"),
+    settingResetWeekHint: byId("settingResetWeekHint"),
     settingThemeGroup: byId("settingThemeGroup"),
     visibleDaysCheckboxes: byId("visibleDaysCheckboxes"),
     settingHideEdit: byId("settingHideEdit"),
@@ -202,6 +204,12 @@ export function syncSettingsControls() {
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-checked", active ? "true" : "false");
     });
+  }
+
+  if (dom.settingResetWeekHint) {
+    const startDay = DAY_META.find((d) => d.key === weekStart);
+    const dayName = startDay ? startDay.full : "Sunday";
+    dom.settingResetWeekHint.textContent = `Clear assigned colors and notes when a new week begins (${dayName})`;
   }
 
   const currentTheme = document.documentElement.getAttribute("data-theme") || "light";

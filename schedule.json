@@ -15,11 +15,12 @@
       "fri",
       "sat"
     ],
-    "hideEditButton": false
+    "hideEditButton": false,
+    "resetAtWeekEnd": false
   },
   "slots": [],
   "statuses": [],
   "grid": {},
   "notes": {},
-  "updatedAt": "2026-12-15T06:33:35.923Z"
+  "updatedAt": "2026-12-15T06:42:49.139Z"
 }

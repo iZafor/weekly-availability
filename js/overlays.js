@@ -492,6 +492,7 @@ export function populateModalFields() {
   dom.settingTitle.value = state.data.profile.title || "";
   dom.settingSubtitle.value = state.data.profile.subtitle || "";
   dom.settingHideEdit.checked = Boolean(state.data.settings.hideEditButton);
+  dom.settingResetAtWeekEnd.checked = Boolean(state.data.settings.resetAtWeekEnd);
   syncSettingsControls();
   updateDraftUI();
 }
