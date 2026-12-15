@@ -135,6 +135,7 @@ const dom = {
   editToolbar: document.getElementById("editToolbar"),
   draftBadge: document.getElementById("draftBadge"),
   desktopSyncBtn: document.getElementById("desktopSyncBtn"),
+  timeSlotsBtn: document.getElementById("timeSlotsBtn"),
   settingsBtn: document.getElementById("settingsBtn"),
   discardDraftBtn: document.getElementById("discardDraftBtn"),
   quickSaveBtn: document.getElementById("quickSaveBtn"),
@@ -190,6 +191,10 @@ const dom = {
   directSaveFileBtn: document.getElementById("directSaveFileBtn"),
   copyGitCmdBtn: document.getElementById("copyGitCmdBtn"),
   copyServeCmdBtn: document.getElementById("copyServeCmdBtn"),
+  addSlotBtn: document.getElementById("addSlotBtn"),
+  sortSlotsBtn: document.getElementById("sortSlotsBtn"),
+  resetDefaultSlotsBtn: document.getElementById("resetDefaultSlotsBtn"),
+  slotEditorList: document.getElementById("slotEditorList"),
   githubPublishForm: document.getElementById("githubPublishForm"),
   ghRepo: document.getElementById("ghRepo"),
   ghBranch: document.getElementById("ghBranch"),
@@ -349,30 +354,61 @@ function setCellNote(dayKey, slotId, note) {
   markDraftDirty();
 }
 
+function formatMinutesToHHMM(mins) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(mins)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function isSlotEnabled(slot) {
+  return Boolean(slot) && slot.enabled !== false;
+}
+
+function isSlotActiveOnDay(slot, dayKey) {
+  if (!isSlotEnabled(slot)) return false;
+  if (Array.isArray(slot.days)) {
+    return slot.days.includes(dayKey);
+  }
+  return true;
+}
+
+function getVisibleSlotsForDays(visibleDays) {
+  const slots = state.data.slots || [];
+  return slots.filter((slot) => visibleDays.some((d) => isSlotActiveOnDay(slot, d.key)));
+}
+
+function getSlotsForDay(dayKey) {
+  const slots = state.data.slots || [];
+  return slots.filter((slot) => isSlotActiveOnDay(slot, dayKey));
+}
+
 function getLiveSlotInfo() {
   const now = new Date();
   const todayKey = DAY_META[now.getDay()].key;
   const nowMins = now.getHours() * 60 + now.getMinutes();
-  const slots = state.data.slots || [];
+  const slots = getSlotsForDay(todayKey)
+    .slice()
+    .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
 
   for (const slot of slots) {
     const start = parseMinutes(slot.start);
     const end = parseMinutes(slot.end);
     if (nowMins >= start && nowMins < end) {
-      return { state: "active", todayKey, slot };
+      return { state: "active", todayKey, slot, todaySlots: slots };
     }
   }
 
-  // Check if between slots (10-min break)
+  // Check if between active slots today
   for (let i = 0; i < slots.length - 1; i++) {
     const end = parseMinutes(slots[i].end);
     const nextStart = parseMinutes(slots[i + 1].start);
     if (nowMins >= end && nowMins < nextStart) {
-      return { state: "break", todayKey, nextSlot: slots[i + 1] };
+      return { state: "break", todayKey, nextSlot: slots[i + 1], todaySlots: slots };
     }
   }
 
-  return { state: "off", todayKey, slot: null };
+  return { state: "off", todayKey, slot: null, todaySlots: slots };
 }
 
 function computeStatusStats() {
@@ -380,7 +416,7 @@ function computeStatusStats() {
   const counts = {};
   const minutesByStatus = {};
   let totalScheduledMinutes = 0;
-  let totalCells = visibleDays.length * state.data.slots.length;
+  let totalCells = 0;
 
   for (const status of state.data.statuses) {
     counts[status.id] = 0;
@@ -388,7 +424,9 @@ function computeStatusStats() {
   }
 
   for (const day of visibleDays) {
-    for (const slot of state.data.slots) {
+    const daySlots = getSlotsForDay(day.key);
+    totalCells += daySlots.length;
+    for (const slot of daySlots) {
       const sid = getCellStatusId(day.key, slot.id);
       if (sid && counts[sid] !== undefined) {
         const dur = Math.max(0, parseMinutes(slot.end) - parseMinutes(slot.start));
@@ -585,11 +623,12 @@ function renderLiveClockAndStatus() {
   } else {
     dom.liveNowDot.style.background = "#71717A";
     dom.liveNowDot.classList.remove("pulsing");
-    const first = state.data.slots[0];
-    const last = state.data.slots[state.data.slots.length - 1];
+    const todaySlots = live.todaySlots || [];
+    const first = todaySlots[0];
+    const last = todaySlots[todaySlots.length - 1];
     dom.liveNowText.textContent =
-      first && last
-        ? `Off-hours · Windows ${formatTime12(first.start)} – ${formatTime12(last.end)}`
+      isTodayVisible && first && last
+        ? `Off-hours · Today ${formatTime12(first.start)} – ${formatTime12(last.end)}`
         : "Off-hours";
   }
 }
@@ -615,7 +654,7 @@ function countVisibleNotes() {
   const visibleDays = getOrderedVisibleDays();
   let total = 0;
   for (const day of visibleDays) {
-    for (const slot of state.data.slots) {
+    for (const slot of getSlotsForDay(day.key)) {
       if (getCellNote(day.key, slot.id)) total += 1;
     }
   }
@@ -726,7 +765,7 @@ function renderSchedule() {
 function renderWeekGrid(visibleDays) {
   const { todayKey, dateByDayKey } = getCurrentWeekDates();
   const live = getLiveSlotInfo();
-  const slots = state.data.slots;
+  const slots = getVisibleSlotsForDays(visibleDays);
 
   dom.scheduleGrid.style.setProperty("--day-count", String(visibleDays.length));
 
@@ -736,7 +775,7 @@ function renderWeekGrid(visibleDays) {
   parts.push(`<div class="grid-corner" role="columnheader" aria-hidden="true"></div>`);
 
   // Day Headers
-  visibleDays.forEach((day, idx) => {
+  visibleDays.forEach((day) => {
     const d = dateByDayKey[day.key];
     const isToday = day.key === todayKey;
     const dateLabel = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -750,6 +789,21 @@ function renderWeekGrid(visibleDays) {
       </div>
     `);
   });
+
+  if (!slots.length) {
+    parts.push(`
+      <div class="grid-empty-state" style="grid-column: 1 / -1;">
+        <p>No time slots are enabled for the selected days.</p>
+        ${
+          state.editMode
+            ? `<button type="button" class="btn btn-primary btn-sm" data-open-slots>Customize Time Slots</button>`
+            : ""
+        }
+      </div>
+    `);
+    dom.scheduleGrid.innerHTML = parts.join("");
+    return;
+  }
 
   // Rows
   slots.forEach((slot, rowIdx) => {
@@ -768,6 +822,23 @@ function renderWeekGrid(visibleDays) {
     visibleDays.forEach((day, colIdx) => {
       const isLastCol = colIdx === visibleDays.length - 1;
       const isToday = day.key === todayKey;
+      const isActive = isSlotActiveOnDay(slot, day.key);
+
+      if (!isActive) {
+        parts.push(`
+          <div class="slot-cell-wrap ${isToday ? "is-today-col" : ""} ${isLastCol ? "last-col" : ""} ${isLastRow ? "last-row" : ""}" role="gridcell">
+            <div class="slot-cell-inactive" aria-label="${escapeHtml(`${day.full} ${formatTime12(slot.start)} to ${formatTime12(slot.end)}: Not scheduled`)}">
+              ${
+                state.editMode
+                  ? `<button type="button" class="inactive-enable-btn" data-enable-slot-day="${escapeHtml(slot.id)}:${day.key}" title="Enable this time slot for ${day.full}">+ ${day.short}</button>`
+                  : `<span class="inactive-dash" aria-hidden="true">—</span>`
+              }
+            </div>
+          </div>
+        `);
+        return;
+      }
+
       const isLiveNow = isToday && isCurrentRow;
       const statusId = getCellStatusId(day.key, slot.id);
       const status = getStatusById(statusId);
@@ -827,9 +898,9 @@ function renderDayFocusView(visibleDays) {
       const active = day.key === state.selectedDayKey;
       const isToday = day.key === todayKey;
 
-      // Collect up to 3 distinct status colors present on this day
+      // Collect up to 3 distinct status colors present on this day's active slots
       const seenColors = [];
-      for (const slot of state.data.slots) {
+      for (const slot of getSlotsForDay(day.key)) {
         const st = getStatusById(getCellStatusId(day.key, slot.id));
         if (st) {
           const c = sanitizeColor(st.color);
@@ -859,7 +930,24 @@ function renderDayFocusView(visibleDays) {
     .join("");
 
   const dayKey = state.selectedDayKey;
-  dom.dayFocusView.innerHTML = state.data.slots
+  const daySlots = getSlotsForDay(dayKey);
+  const selectedDayMeta = DAY_META.find((d) => d.key === dayKey);
+
+  if (!daySlots.length) {
+    dom.dayFocusView.innerHTML = `
+      <div class="grid-empty-state">
+        <p>No time slots scheduled for ${selectedDayMeta ? selectedDayMeta.full : "this day"}.</p>
+        ${
+          state.editMode
+            ? `<button type="button" class="btn btn-primary btn-sm" data-open-slots>Customize Time Slots</button>`
+            : ""
+        }
+      </div>
+    `;
+    return;
+  }
+
+  dom.dayFocusView.innerHTML = daySlots
     .map((slot) => {
       const statusId = getCellStatusId(dayKey, slot.id);
       const status = getStatusById(statusId);
@@ -1193,14 +1281,85 @@ function switchModalTab(tabName) {
     btn.setAttribute("aria-selected", active ? "true" : "false");
   });
 
-  ["quick", "github", "export", "settings"].forEach((name) => {
+  ["quick", "slots", "github", "export", "settings"].forEach((name) => {
     const panel = document.getElementById(`tab-${name}`);
     if (panel) panel.hidden = name !== tabName;
   });
 
+  if (tabName === "slots") {
+    renderSlotEditor();
+  }
   if (tabName === "export") {
     dom.jsonPreview.value = JSON.stringify(state.data, null, 2);
   }
+}
+
+function renderSlotEditor() {
+  if (!dom.slotEditorList) return;
+  const visibleDays = getOrderedVisibleDays();
+  const visibleDayKeys = visibleDays.map((d) => d.key);
+  const slots = state.data.slots || [];
+
+  if (!slots.length) {
+    dom.slotEditorList.innerHTML = `<div class="grid-empty-state"><p>No time slots yet. Click <strong>+ Add Time Slot</strong> above.</p></div>`;
+    return;
+  }
+
+  dom.slotEditorList.innerHTML = slots
+    .map((slot) => {
+      const enabled = isSlotEnabled(slot);
+      const selectedDays = Array.isArray(slot.days) ? slot.days : visibleDayKeys;
+      const selectedSet = new Set(selectedDays);
+      const allVisibleSelected = visibleDayKeys.every((k) => selectedSet.has(k));
+      const invalidRange = parseMinutes(slot.end) <= parseMinutes(slot.start);
+
+      const dayPillsHtml = visibleDays
+        .map((day) => {
+          const active = selectedSet.has(day.key);
+          return `
+            <button
+              type="button"
+              class="slot-day-chip ${active ? "is-selected" : ""}"
+              data-slot-day="${escapeHtml(slot.id)}:${day.key}"
+              aria-pressed="${active ? "true" : "false"}"
+            >${day.short}</button>
+          `;
+        })
+        .join("");
+
+      return `
+        <div class="slot-editor-row ${enabled ? "" : "is-disabled"} ${invalidRange ? "is-invalid" : ""}" data-editor-slot="${escapeHtml(slot.id)}">
+          <div class="slot-editor-top">
+            <label class="slot-enable-check" title="Show or hide this time slot">
+              <input type="checkbox" data-slot-toggle="${escapeHtml(slot.id)}" ${enabled ? "checked" : ""} />
+              <span class="sr-only">Show slot</span>
+            </label>
+            <div class="slot-time-inputs">
+              <input type="time" value="${escapeHtml(slot.start)}" data-slot-field="start" data-slot-id="${escapeHtml(slot.id)}" aria-label="Start time" />
+              <span class="time-sep">–</span>
+              <input type="time" value="${escapeHtml(slot.end)}" data-slot-field="end" data-slot-id="${escapeHtml(slot.id)}" aria-label="End time" />
+            </div>
+            <span class="slot-preview-label mono-meta">${formatTime12(slot.start)} – ${formatTime12(slot.end)}</span>
+            ${
+              slots.length > 1
+                ? `<button type="button" class="btn btn-danger-soft btn-xs" data-slot-delete="${escapeHtml(slot.id)}" aria-label="Delete time slot">Remove</button>`
+                : ""
+            }
+          </div>
+          ${invalidRange ? `<div class="slot-warn">End time should be after start time.</div>` : ""}
+          <div class="slot-days-row">
+            <span class="slot-days-label">Days:</span>
+            <button
+              type="button"
+              class="slot-day-chip slot-day-all ${allVisibleSelected ? "is-selected" : ""}"
+              data-slot-all-days="${escapeHtml(slot.id)}"
+            >All</button>
+            ${dayPillsHtml}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
 }
 
 async function detectLocalServer() {
@@ -1612,6 +1771,9 @@ function populateModalFields() {
   dom.ghToken.value = savedGh.token || "";
   dom.jsonPreview.value = JSON.stringify(state.data, null, 2);
 
+  // Time Slots tab
+  renderSlotEditor();
+
   // Settings tab
   dom.settingTitle.value = state.data.profile.title || "";
   dom.settingSubtitle.value = state.data.profile.subtitle || "";
@@ -1749,6 +1911,7 @@ function bindEvents() {
     openModal(hasSavedToken ? "github" : "quick");
   });
   dom.publishOptionsBtn.addEventListener("click", () => openModal("quick"));
+  dom.timeSlotsBtn.addEventListener("click", () => openModal("slots"));
   dom.settingsBtn.addEventListener("click", () => openModal("settings"));
   dom.discardDraftBtn.addEventListener("click", () => {
     if (!confirm("Reset your unsaved draft back to the published schedule?")) return;
@@ -1802,6 +1965,33 @@ function bindEvents() {
   // Grid Cell Interactions (Click, Drag-to-Paint, Right-click, Note button)
   dom.scheduleGrid.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
+
+    const openSlotsBtn = e.target.closest("[data-open-slots]");
+    if (openSlotsBtn) {
+      e.preventDefault();
+      openModal("slots");
+      return;
+    }
+
+    const enableBtn = e.target.closest("[data-enable-slot-day]");
+    if (enableBtn && state.editMode) {
+      e.preventDefault();
+      const [slotId, dayKey] = enableBtn.dataset.enableSlotDay.split(":");
+      const slot = state.data.slots.find((s) => s.id === slotId);
+      if (slot) {
+        if (!Array.isArray(slot.days)) {
+          slot.days = getOrderedVisibleDays().map((d) => d.key);
+        }
+        if (!slot.days.includes(dayKey)) {
+          slot.days.push(dayKey);
+        }
+        slot.enabled = true;
+        markDraftDirty();
+        renderAll();
+      }
+      return;
+    }
+
     const noteBtn = e.target.closest("[data-note-cell]");
     const cell = e.target.closest(".slot-cell");
     if (!cell) return;
@@ -1863,6 +2053,10 @@ function bindEvents() {
 
   // Day Focus View Clicks
   dom.dayFocusView.addEventListener("click", (e) => {
+    if (e.target.closest("[data-open-slots]")) {
+      openModal("slots");
+      return;
+    }
     const card = e.target.closest(".day-slot-card");
     if (!card) return;
     openCellPopover(card.dataset.day, card.dataset.slot, card, state.editMode && state.activeBrushId === "__note__");
@@ -1982,6 +2176,123 @@ function bindEvents() {
     state.activeBrushId = id;
     markDraftDirty();
     renderAll();
+  });
+
+  // Time Slots Editor interactions
+  dom.addSlotBtn.addEventListener("click", () => {
+    const slots = state.data.slots || [];
+    const last = slots[slots.length - 1];
+    let nextStart = 9 * 60;
+    if (last && last.end) {
+      nextStart = Math.min(22 * 60 + 30, parseMinutes(last.end) + 10);
+    }
+    const nextEnd = Math.min(23 * 60 + 50, nextStart + 90);
+    const id = `slot_${Date.now().toString(36)}`;
+    state.data.slots.push({
+      id,
+      start: formatMinutesToHHMM(nextStart),
+      end: formatMinutesToHHMM(nextEnd),
+      enabled: true,
+      days: getOrderedVisibleDays().map((d) => d.key)
+    });
+    markDraftDirty();
+    renderSlotEditor();
+    renderAll();
+    dom.slotEditorList.lastElementChild?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+
+  dom.sortSlotsBtn.addEventListener("click", () => {
+    state.data.slots.sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
+    markDraftDirty();
+    renderSlotEditor();
+    renderAll();
+    showToast("Time slots sorted chronologically");
+  });
+
+  dom.resetDefaultSlotsBtn.addEventListener("click", () => {
+    if (!confirm("Reset time slots to the 6 default windows (8:00 AM – 5:50 PM)?")) return;
+    state.data.slots = deepClone(DEFAULT_DATA.slots);
+    markDraftDirty();
+    renderSlotEditor();
+    renderAll();
+    showToast("Restored default time slots");
+  });
+
+  dom.slotEditorList.addEventListener("change", (e) => {
+    const toggleId = e.target.dataset.slotToggle;
+    if (toggleId) {
+      const slot = state.data.slots.find((s) => s.id === toggleId);
+      if (slot) {
+        slot.enabled = e.target.checked;
+        markDraftDirty();
+        renderSlotEditor();
+        renderAll();
+      }
+      return;
+    }
+
+    const field = e.target.dataset.slotField;
+    const slotId = e.target.dataset.slotId;
+    if (field && slotId && e.target.value) {
+      const slot = state.data.slots.find((s) => s.id === slotId);
+      if (slot) {
+        slot[field] = e.target.value;
+        markDraftDirty();
+        renderSlotEditor();
+        renderAll();
+      }
+    }
+  });
+
+  dom.slotEditorList.addEventListener("click", (e) => {
+    const delBtn = e.target.closest("[data-slot-delete]");
+    if (delBtn && state.data.slots.length > 1) {
+      const sid = delBtn.dataset.slotDelete;
+      state.data.slots = state.data.slots.filter((s) => s.id !== sid);
+      // Clean grid & note entries for removed slot
+      for (const dKey of Object.keys(state.data.grid || {})) {
+        if (state.data.grid[dKey]) delete state.data.grid[dKey][sid];
+      }
+      for (const nKey of Object.keys(state.data.notes || {})) {
+        if (nKey.endsWith(`:${sid}`)) delete state.data.notes[nKey];
+      }
+      markDraftDirty();
+      renderSlotEditor();
+      renderAll();
+      return;
+    }
+
+    const allBtn = e.target.closest("[data-slot-all-days]");
+    if (allBtn) {
+      const sid = allBtn.dataset.slotAllDays;
+      const slot = state.data.slots.find((s) => s.id === sid);
+      if (slot) {
+        const visibleKeys = getOrderedVisibleDays().map((d) => d.key);
+        const current = new Set(Array.isArray(slot.days) ? slot.days : visibleKeys);
+        const allSelected = visibleKeys.every((k) => current.has(k));
+        slot.days = allSelected ? [] : [...visibleKeys];
+        markDraftDirty();
+        renderSlotEditor();
+        renderAll();
+      }
+      return;
+    }
+
+    const dayBtn = e.target.closest("[data-slot-day]");
+    if (dayBtn) {
+      const [sid, dayKey] = dayBtn.dataset.slotDay.split(":");
+      const slot = state.data.slots.find((s) => s.id === sid);
+      if (slot) {
+        const visibleKeys = getOrderedVisibleDays().map((d) => d.key);
+        const current = new Set(Array.isArray(slot.days) ? slot.days : visibleKeys);
+        if (current.has(dayKey)) current.delete(dayKey);
+        else current.add(dayKey);
+        slot.days = Array.from(current);
+        markDraftDirty();
+        renderSlotEditor();
+        renderAll();
+      }
+    }
   });
 
   // Modal controls

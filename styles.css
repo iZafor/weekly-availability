@@ -1012,6 +1012,77 @@ body.is-editing .slot-menu-btn {
   color: var(--text);
 }
 
+.slot-cell-inactive {
+  width: 100%;
+  min-height: 82px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 7px,
+    color-mix(in srgb, var(--border) 38%, transparent) 7px,
+    color-mix(in srgb, var(--border) 38%, transparent) 8px
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-subtle);
+}
+
+.inactive-dash {
+  font-size: 0.85rem;
+  opacity: 0.45;
+  user-select: none;
+}
+
+.inactive-enable-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-subtle);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.slot-cell-inactive:hover .inactive-enable-btn,
+.inactive-enable-btn:focus-visible {
+  opacity: 1;
+  border-color: #2563eb;
+  color: #2563eb;
+}
+
+.grid-empty-state {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.grid-empty-state p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Day Focus View */
 .day-focus-view {
   padding: 14px;
@@ -1833,6 +1904,146 @@ kbd {
   user-select: none;
 }
 
+/* Custom Time Slots Editor */
+.slots-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.slots-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.slot-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slot-editor-row {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.slot-editor-row.is-disabled {
+  opacity: 0.55;
+}
+
+.slot-editor-row.is-invalid {
+  border-color: rgba(220, 38, 38, 0.55);
+}
+
+.slot-editor-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.slot-enable-check {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.slot-enable-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+  cursor: pointer;
+}
+
+.slot-time-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.slot-time-inputs input[type="time"] {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.time-sep {
+  color: var(--text-subtle);
+  font-weight: 600;
+}
+
+.slot-preview-label {
+  margin-right: auto;
+  font-size: 0.75rem;
+}
+
+.slot-warn {
+  font-size: 0.76rem;
+  color: #dc2626;
+  font-weight: 500;
+}
+
+[data-theme="dark"] .slot-warn {
+  color: #f87171;
+}
+
+.slot-days-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.slot-days-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-subtle);
+  margin-right: 2px;
+}
+
+.slot-day-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 7px;
+  padding: 3px 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.slot-day-chip:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.slot-day-chip.is-selected {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.slot-day-chip.slot-day-all.is-selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
 .export-actions {
   display: flex;
   align-items: center;
@@ -2170,10 +2381,20 @@ kbd {
     padding: 5px;
   }
 
-  .slot-cell {
+  .slot-cell,
+  .slot-cell-inactive {
     min-height: 70px;
     padding: 8px 8px 8px 11px;
     border-radius: 9px;
+  }
+
+  .slot-preview-label {
+    display: none;
+  }
+
+  .slot-time-inputs input[type="time"] {
+    font-size: 15px;
+    padding: 6px 8px;
   }
 
   .slot-top {

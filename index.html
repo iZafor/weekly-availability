@@ -72,6 +72,7 @@
         </div>
         <div class="edit-toolbar-right">
           <button type="button" id="desktopSyncBtn" class="btn btn-ghost btn-sm" title="Reload latest schedule from your live website" hidden>Sync Live</button>
+          <button type="button" id="timeSlotsBtn" class="btn btn-ghost btn-sm">Time Slots</button>
           <button type="button" id="settingsBtn" class="btn btn-ghost btn-sm">Settings</button>
           <button type="button" id="discardDraftBtn" class="btn btn-ghost btn-sm" hidden>Reset</button>
           <button type="button" id="quickSaveBtn" class="btn btn-secondary btn-sm" title="Save directly to schedule.json (Ctrl+S)" hidden>Save</button>
@@ -194,6 +195,7 @@
 
     <div class="modal-tabs" role="tablist">
       <button type="button" class="modal-tab active" data-tab="quick" role="tab" aria-selected="true">Quick Publish</button>
+      <button type="button" class="modal-tab" data-tab="slots" role="tab" aria-selected="false">Time Slots</button>
       <button type="button" class="modal-tab" data-tab="github" role="tab" aria-selected="false">GitHub Token</button>
       <button type="button" class="modal-tab" data-tab="export" role="tab" aria-selected="false">JSON</button>
       <button type="button" class="modal-tab" data-tab="settings" role="tab" aria-selected="false">Settings</button>
@@ -304,6 +306,23 @@
             </p>
           </div>
         </div>
+      </div>
+
+      <!-- Tab: Custom Time Slots -->
+      <div id="tab-slots" class="modal-panel" hidden>
+        <p class="panel-intro">
+          Customize your time windows and pick which days each slot appears on. Unchecking a slot hides it without deleting its statuses or notes.
+        </p>
+
+        <div class="slots-toolbar">
+          <button type="button" id="addSlotBtn" class="btn btn-primary btn-sm">+ Add Time Slot</button>
+          <div class="slots-toolbar-right">
+            <button type="button" id="sortSlotsBtn" class="btn btn-secondary btn-sm">Sort by time</button>
+            <button type="button" id="resetDefaultSlotsBtn" class="btn btn-ghost btn-sm">Defaults</button>
+          </div>
+        </div>
+
+        <div id="slotEditorList" class="slot-editor-list"></div>
       </div>
 
       <!-- Tab 2: Direct GitHub Token Push -->
