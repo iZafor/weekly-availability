@@ -1,0 +1,337 @@
+import http.server
+import json
+import os
+import pathlib
+import socketserver
+import threading
+import unittest
+
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MIME = {
+    ".html": "text/html",
+    ".css": "text/css",
+    ".js": "application/javascript",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+}
+
+
+FIXTURE_SCHEDULE = {
+    "profile": {"title": "Weekly Availability", "subtitle": "Test schedule", "timezone": "auto"},
+    "settings": {
+        "weekStart": "sun",
+        "visibleDays": ["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
+        "hideEditButton": False,
+    },
+    "slots": [
+        {"id": "s1", "start": "08:00", "end": "09:30"},
+        {"id": "s2", "start": "09:40", "end": "11:10"},
+        {"id": "s3", "start": "11:20", "end": "12:50"},
+    ],
+    "statuses": [
+        {"id": "available", "label": "Available", "color": "#10B981"},
+        {"id": "busy", "label": "Busy", "color": "#EF4444"},
+    ],
+    "grid": {
+        "sun": {"s1": "available", "s2": "busy"},
+        "mon": {"s1": "busy"},
+    },
+    "notes": {"sun:s2": "Team sync"},
+    "updatedAt": "2026-12-15T00:00:00Z",
+}
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def log_message(self, format, *args):
+        pass
+
+
+class TestWeeklyAvailabilityE2E(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = socketserver.TCPServer(("127.0.0.1", 0), QuietHandler)
+        cls.port = cls.httpd.server_address[1]
+        cls.server_thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.server_thread.start()
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def _new_page(self, width=1280, height=900, mobile=False):
+        page = self.browser.new_page(
+            viewport={"width": width, "height": height},
+            is_mobile=mobile,
+            has_touch=mobile,
+        )
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
+        page.on(
+            "console",
+            lambda msg: errors.append(f"CONSOLE {msg.type}: {msg.text}")
+            if msg.type == "error"
+            and "ERR_FAILED" not in msg.text
+            and "404" not in msg.text
+            else None,
+        )
+        def handle_route(route):
+            url = route.request.url
+            if "127.0.0.1" not in url:
+                route.abort()
+                return
+            if url.split("?")[0].endswith("/schedule.json"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(FIXTURE_SCHEDULE),
+                )
+                return
+            route.continue_()
+
+        page.route("**/*", handle_route)
+        return page, errors
+
+    def test_view_mode_spotlight_corner_badge_and_shortcuts_gated(self):
+        page, errors = self._new_page()
+        try:
+            page.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+            page.wait_for_selector(".slot-cell")
+
+            # No shortcuts visible or active in view mode
+            self.assertEqual(page.locator(".chip-key").count(), 0)
+            self.assertEqual(page.locator(".chip-count").count(), 0)
+            page.keyboard.press("g")
+            self.assertFalse(page.locator("#colorGuideDrawer").is_visible())
+
+            # Clicking a color chip spotlights and shows floating top-right corner badge
+            first_chip = page.locator("#statusChips .status-chip").first
+            first_chip.click()
+            self.assertEqual(page.locator(".chip-count").count(), 1)
+            chip_box = first_chip.bounding_box()
+            badge_box = page.locator(".chip-count").bounding_box()
+            self.assertLess(badge_box["y"], chip_box["y"])
+
+            # Clicking again clears spotlight and badge
+            first_chip.click()
+            self.assertEqual(page.locator(".chip-count").count(), 0)
+
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_edit_mode_independent_notes_and_remove_all_colors(self):
+        page, errors = self._new_page()
+        try:
+            page.goto(f"http://127.0.0.1:{self.port}/?edit=1", wait_until="domcontentloaded")
+            page.wait_for_selector(".slot-cell")
+
+            # G opens Color Guide in edit mode
+            page.keyboard.press("g")
+            self.assertTrue(page.locator("#colorGuideDrawer").is_visible())
+            page.keyboard.press("g")
+            self.assertFalse(page.locator("#colorGuideDrawer").is_visible())
+
+            # N activates Note tool; add note to an uncolored slot
+            page.keyboard.press("n")
+            self.assertTrue(
+                page.locator('.status-chip[data-status-id="__note__"]').evaluate(
+                    "el => el.classList.contains('is-active')"
+                )
+            )
+            sun_s1 = page.locator('.slot-cell[data-day="sun"][data-slot="s1"]')
+            sun_s1.click()
+            page.locator('[data-pop-set-status=""]').click()
+            page.locator("#popoverNoteInput").fill("Independent slot note")
+            page.keyboard.press("Enter")
+            self.assertIn("Independent slot note", sun_s1.inner_text())
+
+            # Painting color preserves note
+            page.locator("#statusChips .status-chip").first.click()
+            sun_s1.click()
+            self.assertTrue(sun_s1.evaluate("el => el.classList.contains('has-status') && el.classList.contains('has-note')"))
+            self.assertIn("Independent slot note", sun_s1.inner_text())
+
+            # Clearing color preserves note
+            page.locator('.status-chip[data-status-id="__eraser__"]').click()
+            sun_s1.click()
+            self.assertTrue(sun_s1.evaluate("el => !el.classList.contains('has-status') && el.classList.contains('has-note')"))
+            self.assertIn("Independent slot note", sun_s1.inner_text())
+
+            # Removing ALL custom colors leaves only non-removable "No color" and persists across reload
+            page.locator("#colorGuideBtn").click()
+            while page.locator("[data-delete-status]").count() > 0:
+                page.locator("[data-delete-status]").first.click()
+            self.assertEqual(page.locator("[data-edit-status]").count(), 0)
+            self.assertIn("No color", page.locator("#drawerStatusList").inner_text())
+
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector(".slot-cell")
+            page.locator("#colorGuideBtn").click()
+            self.assertEqual(page.locator("[data-edit-status]").count(), 0)
+
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_custom_time_slots_visible_days_and_live_settings(self):
+        page, errors = self._new_page()
+        try:
+            page.goto(f"http://127.0.0.1:{self.port}/?edit=1", wait_until="domcontentloaded")
+            page.wait_for_selector(".slot-cell")
+
+            # Open Settings modal -> General live settings
+            page.locator("#settingsBtn").click()
+            self.assertTrue(page.locator("#tab-settings").is_visible())
+            page.locator("#settingTitle").fill("Office Hours")
+            self.assertEqual(page.locator("#profileTitle").inner_text(), "Office Hours")
+
+            # Switch to Time Slots tab -> toggle Visible Days live + add per-day custom slot
+            page.locator('.modal-tab[data-tab="slots"]').click()
+            self.assertTrue(page.locator("#tab-slots #visibleDaysCheckboxes").is_visible())
+            page.locator('[data-visible-day="fri"]').click()
+            page.locator('[data-visible-day="sat"]').click()
+            self.assertEqual(page.locator(".day-header").count(), 5)
+
+            page.locator("#addSlotBtn").click()
+            new_row = page.locator(".slot-editor-row").last
+            new_id = new_row.get_attribute("data-editor-slot")
+            page.locator(f'[data-slot-id="{new_id}"][data-slot-field="start"]').fill("19:00")
+            page.locator(f'[data-slot-id="{new_id}"][data-slot-field="end"]').fill("20:30")
+            page.locator(f'[data-slot-all-days="{new_id}"]').click()
+            page.locator(f'[data-slot-day="{new_id}:tue"]').click()
+            page.locator("#doneModalBtn").click()
+
+            self.assertEqual(page.locator(f'.slot-cell[data-slot="{new_id}"]').count(), 1)
+            self.assertEqual(page.locator(".slot-cell-inactive").count(), 4)
+
+            # Inline enable on Mon
+            page.locator(f'[data-enable-slot-day="{new_id}:mon"]').click()
+            self.assertEqual(page.locator(f'.slot-cell[data-slot="{new_id}"]').count(), 2)
+
+            # Day view respects per-day slots
+            page.locator('.view-tab[data-view="day"]').click()
+            page.locator('[data-select-day="tue"]').click()
+            self.assertIn("7:00 PM – 8:30 PM", page.locator("#dayFocusView").inner_text())
+            page.locator('[data-select-day="thu"]').click()
+            self.assertNotIn("7:00 PM – 8:30 PM", page.locator("#dayFocusView").inner_text())
+
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_mobile_day_view_and_week_view_no_autoscroll(self):
+        page, errors = self._new_page(width=390, height=844, mobile=True)
+        try:
+            page.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+            page.wait_for_selector(".day-slot-card")
+            self.assertTrue(page.locator("#dayFocusView").is_visible())
+
+            page.locator('.view-tab[data-view="week"]').click()
+            page.wait_for_timeout(150)
+            scroll_left = page.locator("#scheduleGridWrap").evaluate("el => el.scrollLeft")
+            self.assertEqual(scroll_left, 0)
+
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_github_pages_strictly_readonly(self):
+        page = self.browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
+
+        def serve_gh(route):
+            url = route.request.url
+            if url.startswith("https://izafor.github.io/weekly-availability"):
+                rel = url.split("/weekly-availability", 1)[1].split("?")[0].lstrip("/") or "index.html"
+                fp = ROOT / rel
+                if fp.exists():
+                    route.fulfill(
+                        status=200,
+                        content_type=MIME.get(fp.suffix, "application/octet-stream"),
+                        body=fp.read_bytes(),
+                    )
+                    return
+            route.abort()
+
+        try:
+            page.route("**/*", serve_gh)
+            page.goto("https://izafor.github.io/weekly-availability/?edit=1&desktop=1", wait_until="domcontentloaded")
+            page.wait_for_selector(".slot-cell")
+
+            self.assertFalse(page.locator("#editModeBtn").is_visible())
+            self.assertFalse(page.locator("#editToolbar").is_visible())
+            page.keyboard.press("e")
+            self.assertFalse(page.locator("#editToolbar").is_visible())
+            page.keyboard.press("g")
+            self.assertFalse(page.locator("#colorGuideDrawer").is_visible())
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_desktop_app_mode_one_click_publish(self):
+        page = self.browser.new_page(viewport={"width": 1200, "height": 820})
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
+        put_calls = []
+
+        def mock_routes(route):
+            url = route.request.url
+            if "api.github.com/repos/iZafor/weekly-availability/contents/schedule.json" in url:
+                if route.request.method == "GET":
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "abc123"}))
+                    return
+                if route.request.method == "PUT":
+                    put_calls.append(json.loads(route.request.post_data))
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"commit": {"sha": "def456"}}))
+                    return
+            if url.endswith("/desktop-config.json"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"defaultRepo": "iZafor/weekly-availability", "defaultBranch": "main", "defaultPath": "schedule.json"}),
+                )
+                return
+            if "127.0.0.1" in url:
+                route.continue_()
+                return
+            route.abort()
+
+        try:
+            page.route("**/*", mock_routes)
+            page.goto(f"http://127.0.0.1:{self.port}/?desktop=1", wait_until="domcontentloaded")
+            page.wait_for_selector(".slot-cell")
+
+            self.assertTrue(page.locator("#editToolbar").is_visible())
+            self.assertEqual(page.locator("#publishBtnLabel").inner_text(), "Connect & Publish")
+
+            page.locator("#publishBtn").click()
+            self.assertEqual(page.locator("#deskRepo").input_value(), "iZafor/weekly-availability")
+            page.locator("#deskToken").fill("github_pat_test_123")
+            page.locator("#desktopPublishBtn").click()
+            page.wait_for_timeout(200)
+            self.assertEqual(len(put_calls), 1)
+            page.locator("#doneModalBtn").click()
+
+            self.assertEqual(page.locator("#publishBtnLabel").inner_text(), "Publish Live")
+            page.locator("#publishBtn").click()
+            page.wait_for_timeout(200)
+            self.assertEqual(len(put_calls), 2)
+            self.assertFalse(page.locator("#appModal").is_visible())
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

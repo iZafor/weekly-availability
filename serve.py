@@ -42,7 +42,7 @@ def run_git(*args: str) -> subprocess.CompletedProcess[str]:
 
 def derive_pages_url(remote_url: str) -> str:
     remote_url = remote_url.strip()
-    m = re.search(r"github\.com[:/]([^/]+)/([^/.]+?)(?:\.git)?$", remote_url)
+    m = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$", remote_url)
     if not m:
         return ""
     owner, repo = m.group(1), m.group(2)

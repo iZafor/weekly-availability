@@ -15,6 +15,8 @@ const WEB_FILES = [
   "favicon.svg"
 ];
 
+const WEB_DIRS = ["js"];
+
 function detectDefaultRepo() {
   if (process.env.GITHUB_REPOSITORY) {
     return process.env.GITHUB_REPOSITORY.trim();
@@ -25,7 +27,7 @@ function detectDefaultRepo() {
       ["-c", `safe.directory=${repoRoot}`, "remote", "get-url", "origin"],
       { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
     ).trim();
-    const match = remote.match(/github\.com[:/]([^/]+\/[^/.]+?)(?:\.git)?$/);
+    const match = remote.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/);
     if (match) return match[1];
   } catch {
     // No git remote detected
@@ -40,6 +42,13 @@ for (const file of WEB_FILES) {
   const src = path.join(repoRoot, file);
   if (fs.existsSync(src)) {
     fs.copyFileSync(src, path.join(outDir, file));
+  }
+}
+
+for (const dir of WEB_DIRS) {
+  const srcDir = path.join(repoRoot, dir);
+  if (fs.existsSync(srcDir)) {
+    fs.cpSync(srcDir, path.join(outDir, dir), { recursive: true });
   }
 }
 
