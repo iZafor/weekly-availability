@@ -38,7 +38,10 @@ class TestServeHelpers(unittest.TestCase):
         )
         self.assertTrue(ok, err)
 
-        ok, _ = serve.validate_schedule({"slots": [], "statuses": [], "grid": {}})
+        ok, err = serve.validate_schedule({"slots": [], "statuses": [], "grid": {}})
+        self.assertTrue(ok, err)
+
+        ok, _ = serve.validate_schedule({"slots": "bad", "statuses": [], "grid": {}})
         self.assertFalse(ok)
 
         ok, _ = serve.validate_schedule({"slots": [{"id": "s1"}], "statuses": "bad", "grid": {}})
@@ -106,7 +109,7 @@ class TestServeHttpApi(unittest.TestCase):
         self.assertEqual(disk["statuses"], [])
 
     def test_rejects_invalid_schedule_and_unknown_route(self):
-        status, data = self._request("POST", "/__api/save", {"schedule": {"slots": []}})
+        status, data = self._request("POST", "/__api/save", {"schedule": {"slots": "bad"}})
         self.assertEqual(status, 400)
         self.assertFalse(data["ok"])
 

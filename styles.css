@@ -812,6 +812,12 @@ textarea:focus-visible,
   min-width: 780px;
 }
 
+.schedule-grid.is-empty-schedule {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
 .grid-corner,
 .day-header {
   padding: 14px 12px;
@@ -1151,6 +1157,14 @@ body.is-editing .slot-menu-btn {
   color: #2563eb;
 }
 
+.deck-empty-hint {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.84rem;
+  color: var(--text-subtle);
+  padding: 5px 4px;
+}
+
 .grid-empty-state {
   padding: 36px 20px;
   text-align: center;
@@ -1159,6 +1173,51 @@ body.is-editing .slot-menu-btn {
   flex-direction: column;
   align-items: center;
   gap: 12px;
+}
+
+.grid-empty-state.is-schedule-empty {
+  padding: 56px 24px;
+  gap: 10px;
+}
+
+.empty-state-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.empty-state-svg {
+  width: 22px;
+  height: 22px;
+}
+
+.empty-state-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.empty-state-desc {
+  max-width: 420px;
+  line-height: 1.5;
+}
+
+.empty-state-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
 
 .grid-empty-state p {
@@ -2728,6 +2787,16 @@ kbd {
     grid-template-columns: 78px repeat(var(--day-count, 7), 124px);
     width: max-content;
     min-width: 100%;
+  }
+
+  .schedule-grid.is-empty-schedule {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .grid-empty-state.is-schedule-empty {
+    padding: 40px 18px;
   }
 
   .grid-corner,

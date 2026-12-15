@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { DEFAULT_DATA } from "../js/constants.js";
+import { DEFAULT_DATA, PRESET_SLOTS } from "../js/constants.js";
 import {
   computeStatusStats,
   createNextSlot,
@@ -23,6 +23,7 @@ import {
   getSlotsForDay,
   getStatusById,
   getVisibleSlotsForDays,
+  isScheduleEmpty,
   isSlotActiveOnDay,
   isSlotEnabled,
   normalizeData,
@@ -85,14 +86,23 @@ describe("Formatting & encoding utilities", () => {
 });
 
 describe("Data normalization & calendar helpers", () => {
-  it("normalizes partial data and preserves empty statuses []", () => {
-    const emptyStatuses = normalizeData({ statuses: [] });
-    assert.deepEqual(emptyStatuses.statuses, []);
-    assert.equal(emptyStatuses.slots.length, DEFAULT_DATA.slots.length);
+  it("uses an empty default schedule and preserves empty slots [] and statuses []", () => {
+    assert.deepEqual(DEFAULT_DATA.slots, []);
+    assert.deepEqual(DEFAULT_DATA.statuses, []);
+    assert.deepEqual(DEFAULT_DATA.grid, {});
+    assert.deepEqual(DEFAULT_DATA.notes, {});
+    assert.equal(DEFAULT_DATA.profile.subtitle, "");
+    assert.equal(isScheduleEmpty(DEFAULT_DATA), true);
+
+    const emptyPayload = normalizeData({ slots: [], statuses: [] });
+    assert.deepEqual(emptyPayload.slots, []);
+    assert.deepEqual(emptyPayload.statuses, []);
+    assert.equal(isScheduleEmpty(emptyPayload), true);
 
     const invalid = normalizeData(null);
     assert.equal(invalid.profile.title, DEFAULT_DATA.profile.title);
-    assert.equal(invalid.statuses.length, DEFAULT_DATA.statuses.length);
+    assert.deepEqual(invalid.slots, []);
+    assert.deepEqual(invalid.statuses, []);
   });
 
   it("orders days according to weekStart and filters visibleDays", () => {
@@ -166,6 +176,8 @@ describe("Time slots, live status, and statistics", () => {
 
   it("detects active slot, break window, and off-hours for today", () => {
     const data = deepClone(DEFAULT_DATA);
+    data.slots = deepClone(PRESET_SLOTS);
+    assert.equal(isScheduleEmpty(data), false);
     // Tue Dec 15, 2026 at 08:30 -> active s1
     const active = getLiveSlotInfo(data, new Date(2026, 11, 15, 8, 30));
     assert.equal(active.state, "active");
@@ -208,6 +220,11 @@ describe("Time slots, live status, and statistics", () => {
 describe("Schedule mutations & color/note independence", () => {
   it("keeps notes independent from setting or clearing colors", () => {
     const data = deepClone(DEFAULT_DATA);
+    data.slots = deepClone(PRESET_SLOTS);
+    data.statuses = [
+      { id: "available", label: "Available", color: "#10B981" },
+      { id: "busy", label: "Busy", color: "#EF4444" }
+    ];
     data.grid = {};
     data.notes = {};
 
@@ -253,7 +270,13 @@ describe("Schedule mutations & color/note independence", () => {
     assert.equal(toggleVisibleDayInData(data, "sun"), false);
     assert.deepEqual(data.settings.visibleDays, ["sun"]);
 
-    // Add, toggle days, sort, and remove slot
+    // First slot created on an empty schedule starts at 09:00–10:30
+    const first = createNextSlot(data, "first_1");
+    assert.equal(first.start, "09:00");
+    assert.equal(first.end, "10:30");
+
+    // Add after preset slots, toggle days, sort, and remove slots including the last slot
+    data.slots = deepClone(PRESET_SLOTS);
     const added = createNextSlot(data, "custom_1");
     assert.equal(added.start, "18:00");
     assert.equal(added.end, "19:30");
@@ -273,5 +296,12 @@ describe("Schedule mutations & color/note independence", () => {
     assert.equal(removeSlotFromData(data, "late"), true);
     assert.equal(getCellStatusId(data, "sun", "late"), null);
     assert.equal(getCellNote(data, "sun", "late"), "");
+
+    // Can remove every remaining slot to return to an empty schedule
+    for (const slot of [...data.slots]) {
+      assert.equal(removeSlotFromData(data, slot.id), true);
+    }
+    assert.equal(isScheduleEmpty(data), true);
+    assert.equal(removeSlotFromData(data, "missing"), false);
   });
 });

@@ -382,7 +382,7 @@ export function renderSlotEditor() {
   const slots = state.data.slots || [];
 
   if (!slots.length) {
-    dom.slotEditorList.innerHTML = `<div class="grid-empty-state"><p>No time slots yet. Click <strong>+ Add Time Slot</strong> above.</p></div>`;
+    dom.slotEditorList.innerHTML = `<div class="grid-empty-state"><p>No time slots yet. Click <strong>+ Add Time Slot</strong> or <strong>Presets</strong> above.</p></div>`;
     return;
   }
 
@@ -421,11 +421,7 @@ export function renderSlotEditor() {
               <input type="time" value="${escapeHtml(slot.end)}" data-slot-field="end" data-slot-id="${escapeHtml(slot.id)}" aria-label="End time" />
             </div>
             <span class="slot-preview-label mono-meta">${formatTime12(slot.start)} – ${formatTime12(slot.end)}</span>
-            ${
-              slots.length > 1
-                ? `<button type="button" class="btn btn-danger-soft btn-xs" data-slot-delete="${escapeHtml(slot.id)}" aria-label="Delete time slot">Remove</button>`
-                : ""
-            }
+            <button type="button" class="btn btn-danger-soft btn-xs" data-slot-delete="${escapeHtml(slot.id)}" aria-label="Delete time slot">Remove</button>
           </div>
           ${invalidRange ? `<div class="slot-warn">End time should be after start time.</div>` : ""}
           <div class="slot-days-row">

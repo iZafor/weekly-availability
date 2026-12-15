@@ -75,8 +75,8 @@ def get_git_status() -> dict[str, Any]:
 def validate_schedule(data: Any) -> tuple[bool, str]:
     if not isinstance(data, dict):
         return False, "Schedule payload must be a JSON object."
-    if not isinstance(data.get("slots"), list) or not data["slots"]:
-        return False, "Schedule must contain a non-empty 'slots' list."
+    if not isinstance(data.get("slots"), list):
+        return False, "Schedule must contain a 'slots' list."
     if not isinstance(data.get("statuses"), list):
         return False, "Schedule must contain a 'statuses' list."
     if not isinstance(data.get("grid"), dict):

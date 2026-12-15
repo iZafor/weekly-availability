@@ -17,51 +17,9 @@
     ],
     "hideEditButton": false
   },
-  "slots": [
-    {
-      "id": "s3",
-      "start": "11:00",
-      "end": "12:00"
-    },
-    {
-      "id": "s4",
-      "start": "13:00",
-      "end": "14:30"
-    },
-    {
-      "id": "s5",
-      "start": "14:40",
-      "end": "16:10"
-    },
-    {
-      "id": "s6",
-      "start": "16:20",
-      "end": "17:50"
-    }
-  ],
-  "statuses": [
-    {
-      "id": "status_mxo43uli",
-      "label": "Avilable",
-      "color": "#10B981"
-    },
-    {
-      "id": "status_mxo48rl8",
-      "label": "Busy",
-      "color": "#EF4444"
-    }
-  ],
-  "grid": {
-    "fri": {},
-    "mon": {},
-    "tue": {
-      "s4": "status_mxo43uli",
-      "s5": "status_mxo48rl8",
-      "s6": "status_mxo48rl8"
-    }
-  },
-  "notes": {
-    "tue:s4": "All the time"
-  },
-  "updatedAt": "2026-12-15T03:02:45.753Z"
+  "slots": [],
+  "statuses": [],
+  "grid": {},
+  "notes": {},
+  "updatedAt": "2026-12-15T06:33:35.923Z"
 }

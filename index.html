@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f7f6f2" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0f1013" media="(prefers-color-scheme: dark)" />
   <title>Weekly Availability</title>
-  <meta name="description" content="Interactive weekly availability schedule from 8:00 AM to 5:50 PM." />
+  <meta name="description" content="Interactive weekly availability schedule." />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,7 +23,7 @@
             <h1 id="profileTitle" class="brand-title">Weekly Availability</h1>
             <span id="weekRangePill" class="week-pill" title="Current week">Loading week…</span>
           </div>
-          <p id="profileSubtitle" class="brand-subtitle">Live schedule (8:00 AM – 5:50 PM)</p>
+          <p id="profileSubtitle" class="brand-subtitle"></p>
         </div>
 
         <div class="header-actions">
@@ -263,7 +263,7 @@
               </label>
               <label class="field">
                 <span>Subtitle</span>
-                <input type="text" id="settingSubtitle" placeholder="Live schedule (8:00 AM – 5:50 PM)" />
+                <input type="text" id="settingSubtitle" placeholder="Optional subtitle (e.g. Office hours)" />
               </label>
             </div>
           </div>
@@ -324,7 +324,7 @@
             <button type="button" id="addSlotBtn" class="btn btn-primary btn-sm">+ Add Time Slot</button>
             <div class="slots-toolbar-right">
               <button type="button" id="sortSlotsBtn" class="btn btn-secondary btn-sm">Sort by time</button>
-              <button type="button" id="resetDefaultSlotsBtn" class="btn btn-ghost btn-sm">Defaults</button>
+              <button type="button" id="resetDefaultSlotsBtn" class="btn btn-ghost btn-sm">Presets</button>
             </div>
           </div>
 

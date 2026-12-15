@@ -1,4 +1,4 @@
-import { COLOR_PRESETS, DEFAULT_DATA, STORAGE_KEYS } from "./constants.js";
+import { COLOR_PRESETS, PRESET_SLOTS, STORAGE_KEYS } from "./constants.js";
 import { CAN_EDIT, IS_DESKTOP_APP } from "./env.js";
 import {
   computeStatusStats,
@@ -181,16 +181,48 @@ function bindDeckEvents() {
   });
 }
 
+function loadPresetSlots(confirmIfNonEmpty = true) {
+  if (!CAN_EDIT) return;
+  if (
+    confirmIfNonEmpty &&
+    (state.data.slots || []).length > 0 &&
+    !confirm("Replace current time slots with the 6 preset windows (8:00 AM – 5:50 PM)?")
+  ) {
+    return;
+  }
+  state.data.slots = deepClone(PRESET_SLOTS);
+  markDraftDirty();
+  renderSlotEditor();
+  renderAll();
+  showToast("Loaded 6 preset time slots");
+}
+
+function handleEmptyStateAction(target) {
+  if (target.closest("[data-open-slots]")) {
+    openModal("slots");
+    return true;
+  }
+  if (target.closest("[data-start-editing]")) {
+    if (CAN_EDIT) {
+      setEditMode(true);
+      openModal("slots");
+    }
+    return true;
+  }
+  if (target.closest("[data-load-preset-slots]")) {
+    loadPresetSlots(false);
+    return true;
+  }
+  return false;
+}
+
 function bindGridEvents() {
+  dom.scheduleGrid.addEventListener("click", (e) => {
+    handleEmptyStateAction(e.target);
+  });
+
   dom.scheduleGrid.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-
-    const openSlotsBtn = e.target.closest("[data-open-slots]");
-    if (openSlotsBtn) {
-      e.preventDefault();
-      openModal("slots");
-      return;
-    }
 
     const enableBtn = e.target.closest("[data-enable-slot-day]");
     if (enableBtn && state.editMode) {
@@ -271,10 +303,7 @@ function bindGridEvents() {
   });
 
   dom.dayFocusView.addEventListener("click", (e) => {
-    if (e.target.closest("[data-open-slots]")) {
-      openModal("slots");
-      return;
-    }
+    if (handleEmptyStateAction(e.target)) return;
     const card = e.target.closest(".day-slot-card");
     if (!card) return;
     openCellPopover(card.dataset.day, card.dataset.slot, card, state.editMode && state.activeBrushId === "__note__");
@@ -414,12 +443,7 @@ function bindSlotEditorEvents() {
   });
 
   dom.resetDefaultSlotsBtn.addEventListener("click", () => {
-    if (!confirm("Reset time slots to the 6 default windows (8:00 AM – 5:50 PM)?")) return;
-    state.data.slots = deepClone(DEFAULT_DATA.slots);
-    markDraftDirty();
-    renderSlotEditor();
-    renderAll();
-    showToast("Restored default time slots");
+    loadPresetSlots(true);
   });
 
   dom.slotEditorList.addEventListener("change", (e) => {

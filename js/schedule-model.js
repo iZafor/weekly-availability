@@ -70,6 +70,10 @@ export function decodeBase64Utf8(b64) {
   return new TextDecoder().decode(bytes);
 }
 
+export function isScheduleEmpty(data) {
+  return !Array.isArray(data?.slots) || data.slots.length === 0;
+}
+
 export function normalizeData(raw) {
   const base = deepClone(DEFAULT_DATA);
   if (!raw || typeof raw !== "object") return base;
@@ -77,11 +81,11 @@ export function normalizeData(raw) {
   return {
     profile: { ...base.profile, ...(raw.profile || {}) },
     settings: { ...base.settings, ...(raw.settings || {}) },
-    slots: Array.isArray(raw.slots) && raw.slots.length ? raw.slots : base.slots,
+    slots: Array.isArray(raw.slots) ? raw.slots : base.slots,
     statuses: Array.isArray(raw.statuses) ? raw.statuses : base.statuses,
     grid: raw.grid && typeof raw.grid === "object" ? raw.grid : {},
     notes: raw.notes && typeof raw.notes === "object" ? raw.notes : {},
-    updatedAt: raw.updatedAt || base.updatedAt
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : base.updatedAt
   };
 }
 
@@ -263,8 +267,10 @@ export function removeStatusFromData(data, statusId) {
 }
 
 export function removeSlotFromData(data, slotId) {
-  if ((data.slots || []).length <= 1) return false;
-  data.slots = data.slots.filter((s) => s.id !== slotId);
+  const slots = data.slots || [];
+  const nextSlots = slots.filter((s) => s.id !== slotId);
+  if (nextSlots.length === slots.length) return false;
+  data.slots = nextSlots;
   for (const dKey of Object.keys(data.grid || {})) {
     if (data.grid[dKey]) delete data.grid[dKey][slotId];
   }

@@ -15,10 +15,45 @@ import {
   getSlotsForDay,
   getStatusById,
   getVisibleSlotsForDays,
+  isScheduleEmpty,
   isSlotActiveOnDay,
   sanitizeColor
 } from "./schedule-model.js";
 import { dom, getSavedGitHubCreds, state } from "./state.js";
+
+const EMPTY_CALENDAR_SVG = `<svg class="empty-state-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><line x1="9" y1="16" x2="15" y2="16"></line></svg>`;
+
+function renderEmptyScheduleMarkup() {
+  const isEditing = CAN_EDIT && state.editMode;
+  let description = "No availability or time slots have been published yet. Check back later.";
+  let actionsHtml = "";
+
+  if (isEditing) {
+    description = "This schedule is currently empty. Add time slots or load the preset windows to get started.";
+    actionsHtml = `
+      <div class="empty-state-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-open-slots>+ Add Time Slots</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-load-preset-slots>Load Preset Slots</button>
+      </div>
+    `;
+  } else if (CAN_EDIT) {
+    description = "This schedule is currently empty. Switch to Edit Mode to add time slots and set your availability.";
+    actionsHtml = `
+      <div class="empty-state-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-start-editing>Set Up Schedule</button>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="grid-empty-state is-schedule-empty" role="status">
+      <div class="empty-state-icon" aria-hidden="true">${EMPTY_CALENDAR_SVG}</div>
+      <h2 class="empty-state-title">No schedule yet</h2>
+      <p class="empty-state-desc">${description}</p>
+      ${actionsHtml}
+    </div>
+  `;
+}
 
 export function renderHeader() {
   const { weekStartDate, weekEndDate } = getCurrentWeekDates(state.data);
@@ -84,6 +119,8 @@ export function renderHeader() {
         day: "numeric"
       })}, ${dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
     }
+  } else {
+    dom.updatedAtDisplay.textContent = "Not updated yet";
   }
 
   renderLiveClockAndStatus();
@@ -95,6 +132,13 @@ export function renderLiveClockAndStatus() {
     hour: "numeric",
     minute: "2-digit"
   });
+
+  if (isScheduleEmpty(state.data)) {
+    dom.liveNowDot.style.background = "#71717A";
+    dom.liveNowDot.classList.remove("pulsing");
+    dom.liveNowText.textContent = "No schedule set";
+    return;
+  }
 
   const live = getLiveSlotInfo(state.data, now);
   const visibleDays = getOrderedVisibleDays(state.data);
@@ -226,7 +270,9 @@ export function renderStatusDeck() {
 
   const noColorDeckHtml =
     !isEditing && state.data.statuses.length === 0
-      ? `<span class="status-chip eraser-chip" aria-disabled="true" style="cursor:default;opacity:0.75;"><span>No color</span></span>`
+      ? isScheduleEmpty(state.data)
+        ? `<span class="deck-empty-hint">No schedule set</span>`
+        : `<span class="status-chip eraser-chip" aria-disabled="true" style="cursor:default;opacity:0.75;"><span>No color</span></span>`
       : "";
 
   dom.statusChips.innerHTML = chipsHtml + noColorDeckHtml;
@@ -262,6 +308,14 @@ export function renderSchedule() {
 }
 
 export function renderWeekGrid(visibleDays) {
+  if (isScheduleEmpty(state.data)) {
+    dom.scheduleGrid.classList.add("is-empty-schedule");
+    dom.scheduleGrid.innerHTML = renderEmptyScheduleMarkup();
+    return;
+  }
+
+  dom.scheduleGrid.classList.remove("is-empty-schedule");
+
   const { todayKey, dateByDayKey } = getCurrentWeekDates(state.data);
   const live = getLiveSlotInfo(state.data);
   const slots = getVisibleSlotsForDays(state.data, visibleDays);
@@ -424,6 +478,11 @@ export function renderDayFocusView(visibleDays) {
     .join("");
 
   const dayKey = state.selectedDayKey;
+  if (isScheduleEmpty(state.data)) {
+    dom.dayFocusView.innerHTML = renderEmptyScheduleMarkup();
+    return;
+  }
+
   const daySlots = getSlotsForDay(state.data, dayKey);
   const selectedDayMeta = DAY_META.find((d) => d.key === dayKey);
 

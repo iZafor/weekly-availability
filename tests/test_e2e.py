@@ -267,7 +267,14 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
         try:
             page.route("**/*", serve_gh)
             page.goto("https://izafor.github.io/weekly-availability/?edit=1&desktop=1", wait_until="domcontentloaded")
-            page.wait_for_selector(".slot-cell")
+            page.wait_for_selector(".grid-empty-state.is-schedule-empty")
+
+            # Empty default schedule shows read-only message with no edit buttons
+            self.assertIn("No schedule yet", page.locator("#scheduleGrid").inner_text())
+            self.assertEqual(page.locator("#liveNowText").inner_text(), "No schedule set")
+            self.assertEqual(page.locator("[data-start-editing]").count(), 0)
+            self.assertEqual(page.locator("[data-open-slots]").count(), 0)
+            self.assertEqual(page.locator("[data-load-preset-slots]").count(), 0)
 
             self.assertFalse(page.locator("#editModeBtn").is_visible())
             self.assertFalse(page.locator("#editToolbar").is_visible())
@@ -275,6 +282,59 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
             self.assertFalse(page.locator("#editToolbar").is_visible())
             page.keyboard.press("g")
             self.assertFalse(page.locator("#colorGuideDrawer").is_visible())
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_empty_default_schedule_ui_and_setup_flow(self):
+        page = self.browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
+
+        def allow_local(route):
+            if "127.0.0.1" in route.request.url:
+                route.continue_()
+            else:
+                route.abort()
+
+        try:
+            page.route("**/*", allow_local)
+            page.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+            page.wait_for_selector(".grid-empty-state.is-schedule-empty")
+
+            # Local view mode shows empty schedule message and setup CTA
+            self.assertIn("No schedule yet", page.locator("#scheduleGrid").inner_text())
+            self.assertEqual(page.locator("#liveNowText").inner_text(), "No schedule set")
+            self.assertEqual(page.locator("#updatedAtDisplay").inner_text(), "Not updated yet")
+            self.assertTrue(page.locator("#scheduleGrid [data-start-editing]").is_visible())
+
+            # Day view also shows the empty schedule message
+            page.locator('.view-tab[data-view="day"]').click()
+            self.assertIn("No schedule yet", page.locator("#dayFocusView").inner_text())
+            page.locator('.view-tab[data-view="week"]').click()
+
+            # Clicking "Set Up Schedule" enters Edit Mode and opens Time Slots tab
+            page.locator("#scheduleGrid [data-start-editing]").click()
+            self.assertTrue(page.locator("#editToolbar").is_visible())
+            self.assertTrue(page.locator("#tab-slots").is_visible())
+            page.locator("#doneModalBtn").click()
+
+            # Edit mode empty state offers both manual slot setup and preset loading
+            self.assertTrue(page.locator("#scheduleGrid [data-open-slots]").is_visible())
+            self.assertTrue(page.locator("#scheduleGrid [data-load-preset-slots]").is_visible())
+            page.locator("#scheduleGrid [data-load-preset-slots]").click()
+            page.wait_for_selector(".slot-cell")
+            self.assertEqual(page.locator(".time-cell").count(), 6)
+
+            # Removing all slots returns cleanly to the empty schedule message
+            page.locator("#settingsBtn").click()
+            page.locator('.modal-tab[data-tab="slots"]').click()
+            while page.locator("[data-slot-delete]").count() > 0:
+                page.locator("[data-slot-delete]").first.click()
+            page.locator("#doneModalBtn").click()
+            page.wait_for_selector("#scheduleGrid .grid-empty-state.is-schedule-empty")
+            self.assertIn("No schedule yet", page.locator("#scheduleGrid").inner_text())
+
             self.assertEqual(errors, [], f"Runtime errors: {errors}")
         finally:
             page.close()
@@ -310,7 +370,7 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
         try:
             page.route("**/*", mock_routes)
             page.goto(f"http://127.0.0.1:{self.port}/?desktop=1", wait_until="domcontentloaded")
-            page.wait_for_selector(".slot-cell")
+            page.wait_for_selector(".grid-empty-state.is-schedule-empty")
 
             self.assertTrue(page.locator("#editToolbar").is_visible())
             self.assertEqual(page.locator("#publishBtnLabel").inner_text(), "Connect & Publish")
