@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const desktopDir = path.dirname(fileURLToPath(import.meta.url));
@@ -18,19 +17,10 @@ const WEB_FILES = [
 const WEB_DIRS = ["js"];
 
 function detectDefaultRepo() {
-  if (process.env.GITHUB_REPOSITORY) {
-    return process.env.GITHUB_REPOSITORY.trim();
-  }
-  try {
-    const remote = execFileSync(
-      "git",
-      ["-c", `safe.directory=${repoRoot}`, "remote", "get-url", "origin"],
-      { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    ).trim();
-    const match = remote.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/);
-    if (match) return match[1];
-  } catch {
-    // No git remote detected
+  // Keep distributed desktop builds repo-agnostic by default so anyone can connect their own repo.
+  // Set DESKTOP_DEFAULT_REPO=owner/repo explicitly only for custom pre-configured builds.
+  if (process.env.DESKTOP_DEFAULT_REPO) {
+    return process.env.DESKTOP_DEFAULT_REPO.trim();
   }
   return "";
 }

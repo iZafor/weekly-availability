@@ -107,7 +107,7 @@ jobs:
 
             ### First-Time Setup
             1. Open **Weekly Availability**.
-            2. Click **Connect & Publish** and paste your GitHub fine-grained access key (scoped to this repository with **Contents: Read and write**).
+            2. Click **Connect & Publish**, enter your own GitHub repository (`owner/repo` or URL), and paste your GitHub fine-grained access key (scoped to your repository with **Contents: Read and write**).
             3. Add your time slots and statuses, then click **Publish Live** anytime!
           releaseDraft: false
           prerelease: false

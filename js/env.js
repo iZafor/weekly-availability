@@ -40,14 +40,47 @@ export function guessGitHubRepoFromLocation(loc = globalThis.window?.location) {
   return "";
 }
 
+export function normalizeGitHubRepo(input) {
+  let raw = String(input || "").trim();
+  if (!raw) return "";
+
+  // Strip query string / hash fragments
+  raw = raw.replace(/[?#].*$/, "").trim();
+
+  // GitHub Pages URL: https://owner.github.io/repo/ or https://owner.github.io/
+  const pagesMatch = raw.match(/^(?:https?:\/\/)?([a-zA-Z0-9-]+)\.github\.io(?:\/([^/]+))?\/?$/i);
+  if (pagesMatch) {
+    const owner = pagesMatch[1];
+    const repo = pagesMatch[2] || `${owner}.github.io`;
+    return `${owner}/${repo}`;
+  }
+
+  // SSH remote: git@github.com:owner/repo(.git)
+  const sshMatch = raw.match(/^git@github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
+  if (sshMatch) {
+    return `${sshMatch[1]}/${sshMatch[2]}`;
+  }
+
+  // HTTPS or bare github.com URL: (https://)(www.)github.com/owner/repo(/...)
+  const ghUrlMatch = raw.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/]+)\/([^/]+?)(?:\.git)?(?:\/.*)?$/i);
+  if (ghUrlMatch) {
+    return `${ghUrlMatch[1]}/${ghUrlMatch[2]}`;
+  }
+
+  // Plain owner/repo (with optional leading/trailing slashes or .git suffix)
+  const clean = raw.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
+  const parts = clean.split("/");
+  if (parts.length !== 2) return "";
+  const [owner, name] = parts;
+  if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(owner)) return "";
+  if (!/^[a-zA-Z0-9._-]+$/.test(name) || name === "." || name === "..") return "";
+  return `${owner}/${name}`;
+}
+
 export function derivePagesUrlFromRepo(repo) {
-  const clean = String(repo || "")
-    .trim()
-    .replace(/^https?:\/\/github\.com\//, "")
-    .replace(/\.git$/, "")
-    .replace(/\/$/, "");
+  const clean = normalizeGitHubRepo(repo);
+  if (!clean) return "";
   const [owner, name] = clean.split("/");
-  if (!owner || !name) return "";
   if (name.toLowerCase() === `${owner.toLowerCase()}.github.io`) {
     return `https://${owner.toLowerCase()}.github.io/`;
   }

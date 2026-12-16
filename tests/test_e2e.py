@@ -384,22 +384,28 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
         errors = []
         page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
         put_calls = []
+        unwanted_fetches = []
 
         def mock_routes(route):
             url = route.request.url
-            if "api.github.com/repos/iZafor/weekly-availability/contents/schedule.json" in url:
+            if "api.github.com/repos/" in url and "/contents/" in url:
+                repo_part = url.split("api.github.com/repos/", 1)[1].split("/contents/", 1)[0]
                 if route.request.method == "GET":
                     route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "abc123"}))
                     return
                 if route.request.method == "PUT":
-                    put_calls.append(json.loads(route.request.post_data))
+                    put_calls.append({"repo": repo_part, "body": json.loads(route.request.post_data)})
                     route.fulfill(status=200, content_type="application/json", body=json.dumps({"commit": {"sha": "def456"}}))
                     return
+            if "raw.githubusercontent.com/" in url:
+                unwanted_fetches.append(url)
+                route.abort()
+                return
             if url.endswith("/desktop-config.json"):
                 route.fulfill(
                     status=200,
                     content_type="application/json",
-                    body=json.dumps({"defaultRepo": "iZafor/weekly-availability", "defaultBranch": "main", "defaultPath": "schedule.json"}),
+                    body=json.dumps({"defaultRepo": "", "defaultBranch": "main", "defaultPath": "schedule.json"}),
                 )
                 return
             if "127.0.0.1" in url:
@@ -419,22 +425,50 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
             page.goto(f"http://127.0.0.1:{self.port}/?desktop=1", wait_until="domcontentloaded")
             page.wait_for_selector(".grid-empty-state.is-schedule-empty")
 
+            # Repo-agnostic startup: does not pre-fill or pull another user's repository
+            self.assertEqual(unwanted_fetches, [])
             self.assertTrue(page.locator("#editToolbar").is_visible())
             self.assertEqual(page.locator("#publishBtnLabel").inner_text(), "Connect & Publish")
 
+            # First user connects with a full GitHub repo URL
             page.locator("#publishBtn").click()
-            self.assertEqual(page.locator("#deskRepo").input_value(), "iZafor/weekly-availability")
-            page.locator("#deskToken").fill("github_pat_test_123")
+            self.assertEqual(page.locator("#deskRepo").input_value(), "")
+            page.locator("#deskRepo").fill("invalid-repo")
+            page.locator("#deskToken").fill("github_pat_alice")
+            page.locator("#desktopPublishBtn").click()
+            self.assertTrue(page.locator("#desktopStatusMsg").is_visible())
+            self.assertEqual(len(put_calls), 0)
+
+            page.locator("#deskRepo").fill("https://github.com/alice/my-availability/")
             page.locator("#desktopPublishBtn").click()
             page.wait_for_timeout(200)
             self.assertEqual(len(put_calls), 1)
+            self.assertEqual(put_calls[0]["repo"], "alice/my-availability")
+            self.assertEqual(page.locator("#desktopLiveLink").get_attribute("href"), "https://alice.github.io/my-availability/")
             page.locator("#doneModalBtn").click()
 
+            # 1-click re-publish targets alice's repo directly
             self.assertEqual(page.locator("#publishBtnLabel").inner_text(), "Publish Live")
             page.locator("#publishBtn").click()
             page.wait_for_timeout(200)
             self.assertEqual(len(put_calls), 2)
+            self.assertEqual(put_calls[1]["repo"], "alice/my-availability")
             self.assertFalse(page.locator("#appModal").is_visible())
+
+            # Disconnecting allows switching to a completely different user's repo (via GitHub Pages URL)
+            page.locator("#settingsBtn").click()
+            page.locator('.modal-tab[data-tab="quick"]').click()
+            page.locator("#desktopDisconnectBtn").click()
+            self.assertEqual(page.locator("#deskRepo").input_value(), "")
+            self.assertEqual(page.locator("#publishBtnLabel").inner_text(), "Connect & Publish")
+
+            page.locator("#deskRepo").fill("https://bob.github.io/office-hours/")
+            page.locator("#deskToken").fill("github_pat_bob")
+            page.locator("#desktopPublishBtn").click()
+            page.wait_for_timeout(200)
+            self.assertEqual(len(put_calls), 3)
+            self.assertEqual(put_calls[2]["repo"], "bob/office-hours")
+            self.assertEqual(page.locator("#desktopLiveLink").get_attribute("href"), "https://bob.github.io/office-hours/")
             self.assertEqual(errors, [], f"Runtime errors: {errors}")
         finally:
             page.close()

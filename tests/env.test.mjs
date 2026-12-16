@@ -5,7 +5,8 @@ import {
   derivePagesUrlFromRepo,
   guessGitHubRepoFromLocation,
   isLocalHostOnly,
-  isTauriDesktop
+  isTauriDesktop,
+  normalizeGitHubRepo
 } from "../js/env.js";
 
 describe("Environment detection", () => {
@@ -70,5 +71,22 @@ describe("Environment detection", () => {
       "https://izafor.github.io/"
     );
     assert.equal(derivePagesUrlFromRepo("invalid"), "");
+  });
+
+  it("normalizes any user's GitHub repo format (owner/repo, HTTPS, SSH, Pages URL)", () => {
+    assert.equal(normalizeGitHubRepo("alice/weekly-availability"), "alice/weekly-availability");
+    assert.equal(normalizeGitHubRepo("  /alice/my.repo-1.git/  "), "alice/my.repo-1");
+    assert.equal(normalizeGitHubRepo("https://github.com/alice/weekly-availability"), "alice/weekly-availability");
+    assert.equal(normalizeGitHubRepo("https://github.com/alice/weekly-availability.git"), "alice/weekly-availability");
+    assert.equal(normalizeGitHubRepo("https://github.com/alice/weekly-availability/tree/main"), "alice/weekly-availability");
+    assert.equal(normalizeGitHubRepo("github.com/alice/weekly-availability"), "alice/weekly-availability");
+    assert.equal(normalizeGitHubRepo("git@github.com:alice/weekly-availability.git"), "alice/weekly-availability");
+    assert.equal(normalizeGitHubRepo("https://alice.github.io/weekly-availability/"), "alice/weekly-availability");
+    assert.equal(normalizeGitHubRepo("https://alice.github.io/"), "alice/alice.github.io");
+
+    assert.equal(normalizeGitHubRepo(""), "");
+    assert.equal(normalizeGitHubRepo("just-one-segment"), "");
+    assert.equal(normalizeGitHubRepo("a/b/c"), "");
+    assert.equal(normalizeGitHubRepo("https://gitlab.com/alice/repo"), "");
   });
 });

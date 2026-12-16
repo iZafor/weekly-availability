@@ -1,5 +1,5 @@
 import { STORAGE_KEYS } from "./constants.js";
-import { CAN_EDIT, IS_DESKTOP_APP, derivePagesUrlFromRepo } from "./env.js";
+import { CAN_EDIT, IS_DESKTOP_APP, derivePagesUrlFromRepo, normalizeGitHubRepo } from "./env.js";
 import {
   applyWeeklyResetIfNeeded,
   decodeBase64Utf8,
@@ -166,19 +166,32 @@ export async function saveScheduleToFile() {
   showToast("Downloaded schedule.json");
 }
 
+function encodeGitHubPath(filePath) {
+  return (
+    String(filePath || "schedule.json")
+      .trim()
+      .replace(/^\/+/, "")
+      .split("/")
+      .filter(Boolean)
+      .map(encodeURIComponent)
+      .join("/") || "schedule.json"
+  );
+}
+
 export async function syncFromGitHub(silent = false) {
   if (!IS_DESKTOP_APP) return false;
   const saved = getSavedGitHubCreds();
-  const repo = (saved.repo || state.desktopConfig.defaultRepo || "").trim();
-  const branch = (saved.branch || state.desktopConfig.defaultBranch || "main").trim();
-  const filePath = (saved.path || state.desktopConfig.defaultPath || "schedule.json").trim();
+  const repo = normalizeGitHubRepo(saved.repo || "");
+  const branch = (saved.branch || state.desktopConfig.defaultBranch || "main").trim() || "main";
+  const filePath = (saved.path || state.desktopConfig.defaultPath || "schedule.json").trim().replace(/^\/+/, "") || "schedule.json";
+  const encodedPath = encodeGitHubPath(filePath);
   const token = (saved.token || "").trim();
-  if (!repo || !repo.includes("/")) return false;
+  if (!repo) return false;
 
   try {
     let remoteData = null;
     if (token) {
-      const apiUrl = `https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`;
+      const apiUrl = `https://api.github.com/repos/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
       const res = await fetch(apiUrl, {
         cache: "no-store",
         headers: {
@@ -196,7 +209,7 @@ export async function syncFromGitHub(silent = false) {
     }
 
     if (!remoteData) {
-      const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${filePath}?t=${Date.now()}`;
+      const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${encodedPath}?t=${Date.now()}`;
       const rawRes = await fetch(rawUrl, { cache: "no-store" });
       if (rawRes.ok) {
         remoteData = await rawRes.json();
@@ -233,7 +246,8 @@ export async function syncFromGitHub(silent = false) {
 }
 
 export async function pushToGitHubApi({ repo, branch, filePath, token, message }) {
-  const apiBase = `https://api.github.com/repos/${repo}/contents/${filePath}`;
+  const encodedPath = encodeGitHubPath(filePath);
+  const apiBase = `https://api.github.com/repos/${repo}/contents/${encodedPath}`;
   const headers = {
     Authorization: `Bearer ${token}`,
     Accept: "application/vnd.github+json",
@@ -245,6 +259,12 @@ export async function pushToGitHubApi({ repo, branch, filePath, token, message }
   if (getRes.ok) {
     const existing = await getRes.json();
     sha = existing.sha;
+  } else if (getRes.status === 401) {
+    throw new Error("Invalid or expired GitHub access key. Generate a new key with Contents: Read and write permission.");
+  } else if (getRes.status === 403) {
+    throw new Error(
+      `Access key cannot access "${repo}". Select this repository under Repository access and set Repository permissions → Contents to Read and write.`
+    );
   } else if (getRes.status !== 404) {
     const errJson = await getRes.json().catch(() => ({}));
     throw new Error(errJson.message || `GitHub returned ${getRes.status}`);
@@ -266,10 +286,21 @@ export async function pushToGitHubApi({ repo, branch, filePath, token, message }
 
   if (!putRes.ok) {
     const errJson = await putRes.json().catch(() => ({}));
+    if (putRes.status === 401) {
+      throw new Error("Invalid or expired GitHub access key. Generate a new key with Contents: Read and write permission.");
+    }
     if (putRes.status === 403) {
       throw new Error(
-        "Token lacks write access. In GitHub token settings, select this repository under Repository access and set Repository permissions → Contents to Read and write."
+        `Token lacks write access to "${repo}". In GitHub token settings, select this repository under Repository access and set Repository permissions → Contents to Read and write.`
       );
+    }
+    if (putRes.status === 404) {
+      throw new Error(
+        `Repository "${repo}" or branch "${branch}" was not found. Check the owner/repo name, branch under Advanced options, and make sure your access key has access to this repository.`
+      );
+    }
+    if (putRes.status === 409) {
+      throw new Error("Schedule changed on GitHub since your last sync. Click Sync Live and try publishing again.");
     }
     throw new Error(errJson.message || `Publish failed (${putRes.status})`);
   }
@@ -290,20 +321,22 @@ export function showDesktopStatus(text, type, linkUrl = "") {
 export async function publishFromDesktop(overrideCreds = null) {
   if (!IS_DESKTOP_APP || state.isPublishing) return;
   const saved = overrideCreds || getSavedGitHubCreds();
-  const repo = String(saved.repo || "").trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
+  const repo = normalizeGitHubRepo(saved.repo || "");
   const branch = String(saved.branch || "main").trim() || "main";
   const filePath = String(saved.path || "schedule.json").trim().replace(/^\/+/, "") || "schedule.json";
   const token = String(saved.token || "").trim();
 
-  if (!repo.includes("/") || !token) {
-    openModal("quick");
+  if (!repo || !token) {
+    if (dom.appModal.hidden) {
+      openModal("quick");
+    }
+    if (overrideCreds) {
+      showDesktopStatus(
+        "Please enter a valid GitHub repository (e.g. username/weekly-availability or full GitHub URL) and access key.",
+        "error"
+      );
+    }
     return;
-  }
-
-  try {
-    localStorage.setItem(STORAGE_KEYS.GITHUB, JSON.stringify({ repo, branch, path: filePath, token }));
-  } catch {
-    // Ignore
   }
 
   state.isPublishing = true;
@@ -321,6 +354,11 @@ export async function publishFromDesktop(overrideCreds = null) {
       token,
       message: "Update weekly availability"
     });
+    try {
+      localStorage.setItem(STORAGE_KEYS.GITHUB, JSON.stringify({ repo, branch, path: filePath, token }));
+    } catch {
+      // Ignore
+    }
     const pagesUrl = derivePagesUrlFromRepo(repo);
     showToast("Published! Your website updates in ~30s");
     populateModalFields();
@@ -350,14 +388,14 @@ export function showGhStatus(text, type) {
 
 export async function handleGitHubPublish(e) {
   e.preventDefault();
-  const repo = dom.ghRepo.value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/$/, "");
+  const repo = normalizeGitHubRepo(dom.ghRepo.value);
   const branch = dom.ghBranch.value.trim() || "main";
   const filePath = dom.ghPath.value.trim().replace(/^\/+/, "") || "schedule.json";
   const message = dom.ghMessage.value.trim() || "Update weekly availability";
   const token = dom.ghToken.value.trim();
 
-  if (!repo.includes("/") || !token) {
-    showGhStatus("Please enter a valid owner/repo and GitHub token.", "error");
+  if (!repo || !token) {
+    showGhStatus("Please enter a valid owner/repo (or GitHub URL) and access token.", "error");
     return;
   }
 

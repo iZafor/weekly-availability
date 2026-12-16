@@ -524,7 +524,9 @@ function bindModalEvents() {
   });
   dom.desktopDisconnectBtn.addEventListener("click", () => {
     localStorage.removeItem(STORAGE_KEYS.GITHUB);
+    dom.deskRepo.value = "";
     dom.deskToken.value = "";
+    dom.desktopStatusMsg.hidden = true;
     populateModalFields();
     renderHeader();
     showToast("Disconnected from GitHub");

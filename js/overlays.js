@@ -1,5 +1,5 @@
 import { COLOR_PRESETS, DAY_META, NOTE_ICON_SVG } from "./constants.js";
-import { CAN_EDIT, IS_DESKTOP_APP, derivePagesUrlFromRepo, guessGitHubRepoFromLocation } from "./env.js";
+import { CAN_EDIT, IS_DESKTOP_APP, derivePagesUrlFromRepo, guessGitHubRepoFromLocation, normalizeGitHubRepo } from "./env.js";
 import {
   computeStatusStats,
   escapeHtml,
@@ -451,11 +451,12 @@ export function populateModalFields() {
   const savedGh = getSavedGitHubCreds();
 
   if (IS_DESKTOP_APP) {
-    const repo = savedGh.repo || state.desktopConfig.defaultRepo || "";
+    const savedRepo = normalizeGitHubRepo(savedGh.repo || "");
+    const repo = savedRepo || normalizeGitHubRepo(state.desktopConfig.defaultRepo || "");
     const branch = savedGh.branch || state.desktopConfig.defaultBranch || "main";
     const filePath = savedGh.path || state.desktopConfig.defaultPath || "schedule.json";
     const token = savedGh.token || "";
-    const connected = Boolean(repo && token);
+    const connected = Boolean(savedRepo && token);
 
     dom.deskRepo.value = repo;
     dom.deskToken.value = token;
@@ -466,9 +467,9 @@ export function populateModalFields() {
     dom.desktopDisconnectBtn.hidden = !connected;
     dom.desktopIntroText.hidden = connected;
     if (connected) {
-      dom.desktopRepoMeta.textContent = repo;
-      const pagesUrl = derivePagesUrlFromRepo(repo);
-      dom.desktopLiveLink.href = pagesUrl || `https://github.com/${repo}`;
+      dom.desktopRepoMeta.textContent = `${savedRepo} · ${branch}`;
+      const pagesUrl = derivePagesUrlFromRepo(savedRepo);
+      dom.desktopLiveLink.href = pagesUrl || `https://github.com/${savedRepo}`;
     }
   }
 

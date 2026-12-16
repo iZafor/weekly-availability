@@ -362,12 +362,13 @@
 
             <form id="desktopConnectForm" class="settings-card form-stack">
               <p class="panel-intro" id="desktopIntroText" style="margin:0;">
-                Connect once with your access key. After that, clicking <strong>Publish Live</strong> updates your website in one click.
+                Connect your own GitHub repository once with a fine-grained access key. After that, clicking <strong>Publish Live</strong> updates your website in one click.
               </p>
 
               <label class="field">
-                <span>Schedule Repository</span>
-                <input type="text" id="deskRepo" placeholder="username/weekly-availability" autocomplete="off" required />
+                <span>Your GitHub Repository</span>
+                <input type="text" id="deskRepo" placeholder="username/weekly-availability or GitHub URL" autocomplete="off" required />
+                <small class="field-hint">Enter <code>owner/repo</code>, a GitHub repo URL, or your GitHub Pages URL.</small>
               </label>
 
               <label class="field">
