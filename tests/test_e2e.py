@@ -473,6 +473,124 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
         finally:
             page.close()
 
+    def test_desktop_app_bootstraps_full_website_on_empty_repo(self):
+        page = self.browser.new_page(viewport={"width": 1200, "height": 820})
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
+
+        repo_state = {"initialized": False, "bootstrapped": False}
+        init_puts = []
+        tree_payloads = []
+        schedule_puts = []
+
+        def mock_empty_repo(route):
+            url = route.request.url
+            method = route.request.method
+            if url.startswith("https://api.github.com/repos/carol/brand-new-schedule/"):
+                path = url.split("https://api.github.com/repos/carol/brand-new-schedule/", 1)[1].split("?")[0]
+                if path == "contents/index.html" and method == "GET":
+                    if repo_state["bootstrapped"]:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "idx_sha"}))
+                    else:
+                        route.fulfill(status=404, content_type="application/json", body=json.dumps({"message": "Not Found"}))
+                    return
+                if path == "git/ref/heads/main" and method == "GET":
+                    if not repo_state["initialized"]:
+                        route.fulfill(status=409, content_type="application/json", body=json.dumps({"message": "Git Repository is empty."}))
+                    else:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"object": {"sha": "head_sha_1"}}))
+                    return
+                if path == "contents/.nojekyll" and method == "PUT":
+                    repo_state["initialized"] = True
+                    init_puts.append(json.loads(route.request.post_data))
+                    route.fulfill(
+                        status=201,
+                        content_type="application/json",
+                        body=json.dumps({"commit": {"sha": "head_sha_1", "tree": {"sha": "tree_sha_0"}}}),
+                    )
+                    return
+                if path == "git/trees" and method == "POST":
+                    tree_payloads.append(json.loads(route.request.post_data))
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"sha": "tree_sha_1"}))
+                    return
+                if path == "git/commits" and method == "POST":
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"sha": "commit_sha_2"}))
+                    return
+                if path == "git/refs/heads/main" and method == "PATCH":
+                    repo_state["bootstrapped"] = True
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"object": {"sha": "commit_sha_2"}}))
+                    return
+                if path == "contents/schedule.json" and method == "GET":
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "sched_sha_1"}))
+                    return
+                if path == "contents/schedule.json" and method == "PUT":
+                    schedule_puts.append(json.loads(route.request.post_data))
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"commit": {"sha": "commit_sha_3"}}))
+                    return
+            if url.endswith("/desktop-config.json"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"defaultRepo": "", "defaultBranch": "main", "defaultPath": "schedule.json"}),
+                )
+                return
+            if "127.0.0.1" in url:
+                if url.split("?")[0].endswith("/schedule.json"):
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps(EMPTY_SCHEDULE))
+                    return
+                route.continue_()
+                return
+            route.abort()
+
+        try:
+            page.route("**/*", mock_empty_repo)
+            page.goto(f"http://127.0.0.1:{self.port}/?desktop=1", wait_until="domcontentloaded")
+            page.wait_for_selector(".grid-empty-state.is-schedule-empty")
+
+            # First publish to totally empty repo bootstraps the entire static website + schedule.json
+            page.locator("#publishBtn").click()
+            page.locator("#deskRepo").fill("carol/brand-new-schedule")
+            page.locator("#deskToken").fill("github_pat_carol")
+            page.locator("#desktopPublishBtn").click()
+            page.wait_for_timeout(400)
+
+            self.assertEqual(len(init_puts), 1)
+            self.assertEqual(len(tree_payloads), 1)
+            uploaded_paths = {entry["path"] for entry in tree_payloads[0]["tree"]}
+            for required in (
+                "index.html",
+                "styles.css",
+                "app.js",
+                "favicon.svg",
+                ".nojekyll",
+                "schedule.json",
+                "js/constants.js",
+                "js/env.js",
+                "js/events.js",
+                "js/overlays.js",
+                "js/publish.js",
+                "js/render.js",
+                "js/schedule-model.js",
+                "js/state.js",
+            ):
+                self.assertIn(required, uploaded_paths, f"Missing {required} in bootstrap tree")
+
+            # Status banner points to GitHub Pages settings for the new repo
+            status_html = page.locator("#desktopStatusMsg").inner_html()
+            self.assertIn("https://github.com/carol/brand-new-schedule/settings/pages", status_html)
+            self.assertIn("https://carol.github.io/brand-new-schedule/", status_html)
+            page.locator("#doneModalBtn").click()
+
+            # Second publish sees index.html exists and updates ONLY schedule.json
+            self.assertEqual(len(schedule_puts), 0)
+            page.locator("#publishBtn").click()
+            page.wait_for_timeout(250)
+            self.assertEqual(len(tree_payloads), 1)
+            self.assertEqual(len(schedule_puts), 1)
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
     def test_auto_reset_at_week_end_clears_stale_week_on_load(self):
         stale_schedule = json.loads(json.dumps(FIXTURE_SCHEDULE))
         stale_schedule["settings"]["resetAtWeekEnd"] = True

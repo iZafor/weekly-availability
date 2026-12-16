@@ -44,9 +44,10 @@ A tiny (~5–10 MB) standalone **Tauri** app for **Windows, macOS, and Linux** �
 1. **Build installers automatically via GitHub Actions**:
    - Open the **Actions** tab → **Build Desktop App (Cross-Platform)** → **Run workflow** (or push a tag like `git tag v1.0.0 && git push --tags`).
    - Download the installer for Windows (`.msi`/`.exe`), macOS (`.dmg`), or Linux (`.AppImage`/`.deb`) from your repo's **Releases** page.
-2. **Use the app (works with any GitHub repo)**:
+2. **Use the app (works with any GitHub repo — even a brand-new empty one)**:
    - Double-click **Weekly Availability** — it opens straight into Edit Mode.
    - First time only: click **Connect & Publish**, enter your own GitHub repository (`owner/repo`, GitHub URL, or GitHub Pages URL), and paste a GitHub fine-grained access key (**Contents: Read and write** on your repo).
+   - If your repository is empty (missing `index.html`), the first publish automatically uploads the full static website along with `schedule.json` — then just enable GitHub Pages (**Settings → Pages → Deploy from a branch → `main`**). Subsequent publishes update `schedule.json` only.
    - Anytime after: update your schedule and click **Publish Live** (1 click), or click **Sync Live** to pull the latest schedule from your repo.
 
 ### Option 2: 1-Click Publish with `serve.py` (Local Dev)

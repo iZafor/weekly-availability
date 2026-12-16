@@ -93,6 +93,7 @@ jobs:
             Lightweight desktop app for updating your Weekly Availability schedule — no Python, Git, or terminal required.
 
             ### What's New
+            - **Works with any GitHub repo (even brand-new empty repos)**: Connect your own repository — on first publish to an empty repo, the app automatically pushes the full Weekly Availability website alongside `schedule.json`.
             - **Empty default schedule & setup UI**: Starts with a clean empty state and quick actions to add custom time slots or load the 6 preset windows.
             - **Custom time slots & visible days**: Add, edit, sort, enable/disable, or remove time slots with per-day selection.
             - **Independent per-slot notes**: Add notes to any time slot with or without assigning a status color (`N` or the note icon).
@@ -107,8 +108,8 @@ jobs:
 
             ### First-Time Setup
             1. Open **Weekly Availability**.
-            2. Click **Connect & Publish**, enter your own GitHub repository (`owner/repo` or URL), and paste your GitHub fine-grained access key (scoped to your repository with **Contents: Read and write**).
-            3. Add your time slots and statuses, then click **Publish Live** anytime!
+            2. Click **Connect & Publish**, enter your own GitHub repository (`owner/repo` or URL — even a brand-new empty repo), and paste your GitHub fine-grained access key (scoped to your repository with **Contents: Read and write**).
+            3. Add your time slots and statuses, then click **Publish Live** anytime! (For a brand-new repo, enable GitHub Pages under **Settings → Pages → Deploy from a branch → main**.)
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

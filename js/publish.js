@@ -245,8 +245,206 @@ export async function syncFromGitHub(silent = false) {
   }
 }
 
+const DEFAULT_SITE_FILES = [
+  "index.html",
+  "styles.css",
+  "app.js",
+  "favicon.svg",
+  "js/constants.js",
+  "js/env.js",
+  "js/events.js",
+  "js/overlays.js",
+  "js/publish.js",
+  "js/render.js",
+  "js/schedule-model.js",
+  "js/state.js"
+];
+
+function getBaseDir(filePath) {
+  const clean = String(filePath || "schedule.json").trim().replace(/^\/+/, "");
+  const idx = clean.lastIndexOf("/");
+  return idx === -1 ? "" : clean.slice(0, idx + 1);
+}
+
+function formatGitHubError(status, errJson, repo, branch, fallback = "Publish failed") {
+  if (status === 401) {
+    return "Invalid or expired GitHub access key. Generate a new key with Contents: Read and write permission.";
+  }
+  if (status === 403) {
+    return `Access key lacks write permission on "${repo}". In GitHub token settings, select this repository under Repository access and set Repository permissions → Contents to Read and write.`;
+  }
+  if (status === 404) {
+    return `Repository "${repo}" or branch "${branch}" was not found. Check the owner/repo name, branch under Advanced options, and make sure your access key has access to this repository.`;
+  }
+  if (status === 409) {
+    return "Schedule changed on GitHub since your last sync. Click Sync Live and try publishing again.";
+  }
+  return errJson?.message || `${fallback} (${status})`;
+}
+
+async function loadLocalSiteFiles() {
+  let fileList = DEFAULT_SITE_FILES;
+  try {
+    const manifestRes = await fetch("./site-manifest.json", { cache: "no-store" });
+    if (manifestRes.ok) {
+      const manifest = await manifestRes.json();
+      if (Array.isArray(manifest?.files) && manifest.files.length) {
+        fileList = manifest.files;
+      }
+    }
+  } catch {
+    // Fall back to built-in DEFAULT_SITE_FILES list
+  }
+
+  const fetched = await Promise.all(
+    fileList.map(async (relPath) => {
+      const res = await fetch(`./${relPath}`, { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(`Could not load bundled app file "${relPath}" (${res.status})`);
+      }
+      return { path: relPath, content: await res.text() };
+    })
+  );
+
+  if (!fetched.some((f) => f.path === ".nojekyll")) {
+    fetched.push({ path: ".nojekyll", content: "\n" });
+  }
+  return fetched;
+}
+
+async function bootstrapSiteAndSchedule({ repo, branch, baseDir, schedulePath, payloadStr, headers }) {
+  const repoApi = `https://api.github.com/repos/${repo}`;
+  const encodedBranch = encodeGitHubPath(branch);
+
+  let headSha = "";
+  let baseTreeSha = "";
+
+  const refRes = await fetch(`${repoApi}/git/ref/heads/${encodedBranch}`, { headers });
+  if (refRes.ok) {
+    const refJson = await refRes.json();
+    headSha = refJson?.object?.sha || "";
+  } else if (refRes.status === 409 || refRes.status === 404) {
+    let isEmptyRepo = refRes.status === 409;
+    if (refRes.status === 404) {
+      const repoRes = await fetch(repoApi, { headers });
+      if (!repoRes.ok) {
+        const errJson = await repoRes.json().catch(() => ({}));
+        throw new Error(formatGitHubError(repoRes.status, errJson, repo, branch, "Could not access repository"));
+      }
+      const repoJson = await repoRes.json().catch(() => ({}));
+      if (repoJson.size === 0) {
+        isEmptyRepo = true;
+      } else {
+        const defaultBranch = repoJson.default_branch || "main";
+        throw new Error(
+          `Branch "${branch}" was not found in "${repo}" (default branch is "${defaultBranch}"). Update Branch under Advanced options.`
+        );
+      }
+    }
+
+    if (isEmptyRepo) {
+      const initPath = encodeGitHubPath(`${baseDir}.nojekyll`);
+      const initRes = await fetch(`${repoApi}/contents/${initPath}`, {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: "Initialize Weekly Availability repository",
+          content: encodeBase64Utf8("\n"),
+          branch
+        })
+      });
+      if (!initRes.ok) {
+        const errJson = await initRes.json().catch(() => ({}));
+        throw new Error(formatGitHubError(initRes.status, errJson, repo, branch, "Failed to initialize repository"));
+      }
+      const initJson = await initRes.json().catch(() => ({}));
+      headSha = initJson?.commit?.sha || "";
+      baseTreeSha = initJson?.commit?.tree?.sha || "";
+    }
+  } else {
+    const errJson = await refRes.json().catch(() => ({}));
+    throw new Error(formatGitHubError(refRes.status, errJson, repo, branch, "Could not read repository branch"));
+  }
+
+  if (!headSha) {
+    const retryRefRes = await fetch(`${repoApi}/git/ref/heads/${encodedBranch}`, { headers });
+    if (!retryRefRes.ok) {
+      const errJson = await retryRefRes.json().catch(() => ({}));
+      throw new Error(formatGitHubError(retryRefRes.status, errJson, repo, branch, "Could not resolve repository branch"));
+    }
+    const retryRefJson = await retryRefRes.json();
+    headSha = retryRefJson?.object?.sha || "";
+  }
+
+  if (!baseTreeSha) {
+    const commitRes = await fetch(`${repoApi}/git/commits/${headSha}`, { headers });
+    if (!commitRes.ok) {
+      const errJson = await commitRes.json().catch(() => ({}));
+      throw new Error(formatGitHubError(commitRes.status, errJson, repo, branch, "Could not read latest commit"));
+    }
+    const commitJson = await commitRes.json();
+    baseTreeSha = commitJson?.tree?.sha || "";
+  }
+
+  const siteFiles = await loadLocalSiteFiles();
+  const cleanSchedulePath = String(schedulePath || "schedule.json").trim().replace(/^\/+/, "") || "schedule.json";
+  const treeEntries = siteFiles.map(({ path, content }) => ({
+    path: `${baseDir}${path}`,
+    mode: "100644",
+    type: "blob",
+    content
+  }));
+  treeEntries.push({
+    path: cleanSchedulePath,
+    mode: "100644",
+    type: "blob",
+    content: payloadStr
+  });
+
+  const treeRes = await fetch(`${repoApi}/git/trees`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      base_tree: baseTreeSha,
+      tree: treeEntries
+    })
+  });
+  if (!treeRes.ok) {
+    const errJson = await treeRes.json().catch(() => ({}));
+    throw new Error(formatGitHubError(treeRes.status, errJson, repo, branch, "Failed to upload website files"));
+  }
+  const treeJson = await treeRes.json();
+
+  const newCommitRes = await fetch(`${repoApi}/git/commits`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: "Publish Weekly Availability website and schedule",
+      tree: treeJson.sha,
+      parents: [headSha]
+    })
+  });
+  if (!newCommitRes.ok) {
+    const errJson = await newCommitRes.json().catch(() => ({}));
+    throw new Error(formatGitHubError(newCommitRes.status, errJson, repo, branch, "Failed to create commit"));
+  }
+  const newCommitJson = await newCommitRes.json();
+
+  const patchRefRes = await fetch(`${repoApi}/git/refs/heads/${encodedBranch}`, {
+    method: "PATCH",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ sha: newCommitJson.sha })
+  });
+  if (!patchRefRes.ok) {
+    const errJson = await patchRefRes.json().catch(() => ({}));
+    throw new Error(formatGitHubError(patchRefRes.status, errJson, repo, branch, "Failed to update branch"));
+  }
+}
+
 export async function pushToGitHubApi({ repo, branch, filePath, token, message }) {
   const encodedPath = encodeGitHubPath(filePath);
+  const baseDir = getBaseDir(filePath);
+  const indexApi = `https://api.github.com/repos/${repo}/contents/${encodeGitHubPath(`${baseDir}index.html`)}`;
   const apiBase = `https://api.github.com/repos/${repo}/contents/${encodedPath}`;
   const headers = {
     Authorization: `Bearer ${token}`,
@@ -254,20 +452,37 @@ export async function pushToGitHubApi({ repo, branch, filePath, token, message }
     "X-GitHub-Api-Version": "2022-11-28"
   };
 
+  // Check whether the static website is already present in this repo; if not, publish the full site + schedule.
+  const indexRes = await fetch(`${indexApi}?ref=${encodeURIComponent(branch)}`, { headers });
+  if (indexRes.status === 404) {
+    state.data.updatedAt = new Date().toISOString();
+    const payloadStr = JSON.stringify(state.data, null, 2) + "\n";
+    await bootstrapSiteAndSchedule({
+      repo,
+      branch,
+      baseDir,
+      schedulePath: filePath,
+      payloadStr,
+      headers
+    });
+    state.publishedData = deepClone(state.data);
+    clearDraft();
+    renderAll();
+    return { bootstrapped: true };
+  }
+  if (!indexRes.ok) {
+    const errJson = await indexRes.json().catch(() => ({}));
+    throw new Error(formatGitHubError(indexRes.status, errJson, repo, branch, "GitHub returned an error"));
+  }
+
   let sha = undefined;
   const getRes = await fetch(`${apiBase}?ref=${encodeURIComponent(branch)}`, { headers });
   if (getRes.ok) {
     const existing = await getRes.json();
     sha = existing.sha;
-  } else if (getRes.status === 401) {
-    throw new Error("Invalid or expired GitHub access key. Generate a new key with Contents: Read and write permission.");
-  } else if (getRes.status === 403) {
-    throw new Error(
-      `Access key cannot access "${repo}". Select this repository under Repository access and set Repository permissions → Contents to Read and write.`
-    );
   } else if (getRes.status !== 404) {
     const errJson = await getRes.json().catch(() => ({}));
-    throw new Error(errJson.message || `GitHub returned ${getRes.status}`);
+    throw new Error(formatGitHubError(getRes.status, errJson, repo, branch, "GitHub returned an error"));
   }
 
   state.data.updatedAt = new Date().toISOString();
@@ -286,34 +501,25 @@ export async function pushToGitHubApi({ repo, branch, filePath, token, message }
 
   if (!putRes.ok) {
     const errJson = await putRes.json().catch(() => ({}));
-    if (putRes.status === 401) {
-      throw new Error("Invalid or expired GitHub access key. Generate a new key with Contents: Read and write permission.");
-    }
-    if (putRes.status === 403) {
-      throw new Error(
-        `Token lacks write access to "${repo}". In GitHub token settings, select this repository under Repository access and set Repository permissions → Contents to Read and write.`
-      );
-    }
-    if (putRes.status === 404) {
-      throw new Error(
-        `Repository "${repo}" or branch "${branch}" was not found. Check the owner/repo name, branch under Advanced options, and make sure your access key has access to this repository.`
-      );
-    }
-    if (putRes.status === 409) {
-      throw new Error("Schedule changed on GitHub since your last sync. Click Sync Live and try publishing again.");
-    }
-    throw new Error(errJson.message || `Publish failed (${putRes.status})`);
+    throw new Error(formatGitHubError(putRes.status, errJson, repo, branch));
   }
 
   state.publishedData = deepClone(state.data);
   clearDraft();
   renderAll();
+  return { bootstrapped: false };
 }
 
-export function showDesktopStatus(text, type, linkUrl = "") {
-  dom.desktopStatusMsg.innerHTML = linkUrl
-    ? `${escapeHtml(text)} <a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" class="inline-link">View Website ↗</a>`
-    : escapeHtml(text);
+export function showDesktopStatus(text, type, links = []) {
+  const linkList = typeof links === "string" ? (links ? [{ label: "View Website ↗", url: links }] : []) : links;
+  const linkHtml = linkList
+    .filter((l) => l && l.url && l.label)
+    .map(
+      (l) =>
+        ` <a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" class="inline-link">${escapeHtml(l.label)}</a>`
+    )
+    .join(" · ");
+  dom.desktopStatusMsg.innerHTML = `${escapeHtml(text)}${linkHtml}`;
   dom.desktopStatusMsg.className = `status-banner ${type}`;
   dom.desktopStatusMsg.hidden = false;
 }
@@ -347,7 +553,7 @@ export async function publishFromDesktop(overrideCreds = null) {
   dom.desktopStatusMsg.hidden = true;
 
   try {
-    await pushToGitHubApi({
+    const result = await pushToGitHubApi({
       repo,
       branch,
       filePath,
@@ -360,10 +566,28 @@ export async function publishFromDesktop(overrideCreds = null) {
       // Ignore
     }
     const pagesUrl = derivePagesUrlFromRepo(repo);
-    showToast("Published! Your website updates in ~30s");
     populateModalFields();
-    if (!dom.appModal.hidden) {
-      showDesktopStatus("Published! Your live website updates in ~30 seconds.", "success", pagesUrl);
+    if (result?.bootstrapped) {
+      showToast("Published full website & schedule!");
+      if (!dom.appModal.hidden) {
+        showDesktopStatus(
+          `Published the full Weekly Availability website and schedule! Enable GitHub Pages (Deploy from branch → ${branch}) if this is a new repo.`,
+          "success",
+          [
+            { label: "Pages Settings ↗", url: `https://github.com/${repo}/settings/pages` },
+            ...(pagesUrl ? [{ label: "View Website ↗", url: pagesUrl }] : [])
+          ]
+        );
+      }
+    } else {
+      showToast("Published! Your website updates in ~30s");
+      if (!dom.appModal.hidden) {
+        showDesktopStatus(
+          "Published! Your live website updates in ~30 seconds.",
+          "success",
+          pagesUrl ? [{ label: "View Website ↗", url: pagesUrl }] : []
+        );
+      }
     }
   } catch (err) {
     showToast(`Publish failed: ${err.message}`);
@@ -414,9 +638,17 @@ export async function handleGitHubPublish(e) {
   dom.ghStatusMsg.hidden = true;
 
   try {
-    await pushToGitHubApi({ repo, branch, filePath, token, message });
-    showGhStatus("Published to GitHub! Your GitHub Pages site will update within ~30 seconds.", "success");
-    showToast("Schedule published to GitHub");
+    const result = await pushToGitHubApi({ repo, branch, filePath, token, message });
+    if (result?.bootstrapped) {
+      showGhStatus(
+        `Published full website & schedule to ${repo}! Enable GitHub Pages (Deploy from branch → ${branch}) if this is a new repo.`,
+        "success"
+      );
+      showToast("Website & schedule published to GitHub");
+    } else {
+      showGhStatus("Published to GitHub! Your GitHub Pages site will update within ~30 seconds.", "success");
+      showToast("Schedule published to GitHub");
+    }
   } catch (err) {
     showGhStatus(`Error: ${err.message}`, "error");
   } finally {

@@ -25,6 +25,21 @@ function detectDefaultRepo() {
   return "";
 }
 
+function collectFiles(baseDir, relDir = "") {
+  const fullDir = relDir ? path.join(baseDir, relDir) : baseDir;
+  const entries = fs.readdirSync(fullDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  const files = [];
+  for (const entry of entries) {
+    const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      files.push(...collectFiles(baseDir, rel));
+    } else if (entry.isFile()) {
+      files.push(rel);
+    }
+  }
+  return files;
+}
+
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -42,6 +57,17 @@ for (const dir of WEB_DIRS) {
   }
 }
 
+const siteFiles = [
+  ...WEB_FILES.filter((f) => f !== "schedule.json" && fs.existsSync(path.join(outDir, f))),
+  ...WEB_DIRS.flatMap((dir) => (fs.existsSync(path.join(outDir, dir)) ? collectFiles(outDir, dir) : []))
+];
+
+fs.writeFileSync(
+  path.join(outDir, "site-manifest.json"),
+  JSON.stringify({ files: siteFiles }, null, 2) + "\n",
+  "utf8"
+);
+
 const config = {
   defaultRepo: detectDefaultRepo(),
   defaultBranch: process.env.DEFAULT_BRANCH || "main",
@@ -54,4 +80,6 @@ fs.writeFileSync(
   "utf8"
 );
 
-console.log(`Prepared desktop web bundle in ${outDir} (defaultRepo=${config.defaultRepo || "unset"})`);
+console.log(
+  `Prepared desktop web bundle in ${outDir} (defaultRepo=${config.defaultRepo || "unset"}, siteFiles=${siteFiles.length})`
+);
