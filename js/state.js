@@ -168,6 +168,7 @@ export function clearDraft() {
 }
 
 export function updateDraftUI() {
+  if (dom.editToolbar) dom.editToolbar.classList.toggle("has-draft", Boolean(state.hasDraft));
   if (dom.draftBadge) dom.draftBadge.hidden = !state.hasDraft;
   if (dom.discardDraftBtn) dom.discardDraftBtn.hidden = !state.hasDraft;
   if (dom.modalDraftStatus) {
@@ -250,8 +251,7 @@ export function setTheme(theme) {
 
 export function initTheme() {
   const saved = localStorage.getItem(STORAGE_KEYS.THEME);
-  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const theme = saved || (prefersDark ? "dark" : "light");
+  const theme = saved === "dark" ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", theme);
   syncThemeColorMeta(theme);
 }

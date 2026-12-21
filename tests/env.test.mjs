@@ -92,6 +92,10 @@ describe("Environment detection", () => {
       "izafor/izafor.github.io"
     );
     assert.equal(
+      guessGitHubRepoFromLocation({ hostname: "izafor.github.io", pathname: "/editor.html" }),
+      "izafor/izafor.github.io"
+    );
+    assert.equal(
       guessGitHubRepoFromLocation({ hostname: "127.0.0.1", pathname: "/" }),
       ""
     );

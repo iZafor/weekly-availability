@@ -35,7 +35,8 @@ export function guessGitHubRepoFromLocation(loc = globalThis.window?.location) {
   if (host.endsWith(".github.io")) {
     const owner = host.replace(".github.io", "");
     const seg = (loc.pathname || "").split("/").filter(Boolean)[0];
-    return seg ? `${owner}/${seg}` : `${owner}/${owner}.github.io`;
+    const isRootPageFile = seg && /^(?:index|editor)(?:\.html)?$/i.test(seg);
+    return seg && !isRootPageFile ? `${owner}/${seg}` : `${owner}/${owner}.github.io`;
   }
   return "";
 }
