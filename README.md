@@ -12,7 +12,7 @@ A lightweight, zero-build static web app for sharing your weekly availability on
 - **Independent Per-Slot Notes**: Add notes to any time slot independently of its color using the **Note** tool (`N`), clicking a cell's note icon, or right-clicking a cell in Edit Mode.
 - **Fast Visual Editing**: Press `E` (or click **Update** / open `?edit=1`) locally to click or click-and-drag across cells to paint statuses, or use **Clear color** without erasing notes.
 - **Automatic End-of-Week Reset**: Optional setting under **Settings → General** to automatically clear assigned colors and notes when a new week begins (while keeping your time slots and color palette intact).
-- **Week & Day Views + Dark Mode**: Responsive weekly grid with a mobile-friendly Day view and light/dark theme toggle (`D`).
+- **Week & Day Views + Mobile PWA & Dark Mode**: Responsive weekly grid with a touch-friendly Day view, installable iOS/Android PWA support, and light/dark theme toggle (`D`).
 
 ## Preset Time Windows
 
@@ -34,11 +34,21 @@ When setting up your schedule, you can create custom windows or click **Load Pre
 3. Under **Build and deployment → Source**, select **GitHub Actions**.
 4. Push to `main` (or trigger the included workflow `.github/workflows/pages.yml`). Your site goes live automatically — no build step required.
 
-## Updating Your Status (Local-Only Editing)
+## Updating Your Status (Desktop, Mobile PWA & Local Editing)
 
-Editing and publishing tools are **automatically disabled on GitHub Pages** so the hosted site stays strictly read-only for visitors.
+Your public GitHub Pages root (`index.html`) stays **strictly read-only** for visitors (even with `?edit=1`). To update your schedule, use any of the options below:
 
-### Option 1: Lightweight Desktop App (Best for Non-Technical Users)
+### Option 1: Mobile & Web Editor (Installable PWA for iOS & Android)
+Update and publish your schedule directly from your phone — no app store required.
+
+1. Open your site's editor URL on your phone: `https://<username>.github.io/<repo>/editor.html`.
+2. **Install to your Home Screen**:
+   - **iOS (Safari)**: Tap **Share → Add to Home Screen**.
+   - **Android (Chrome/Edge)**: Tap **Install App** in the toolbar (or **⋮ → Add to Home Screen**).
+3. First time only: tap **Connect & Publish** — your GitHub repository is pre-filled automatically on GitHub Pages — and paste a GitHub fine-grained access key (**Contents: Read and write** on your repo).
+4. Anytime after: tap a color brush, tap any time slot in **Day** or **Week** view to paint (or tap the note icon for slot notes), and tap **Publish Live** (1 tap). Your token stays only in your phone's local storage.
+
+### Option 2: Lightweight Desktop App (Best for Desktop Users)
 A tiny (~5–10 MB) standalone **Tauri** app for **Windows, macOS, and Linux** — no Python, Git, or terminal needed.
 
 1. **Build installers automatically via GitHub Actions**:
@@ -50,7 +60,7 @@ A tiny (~5–10 MB) standalone **Tauri** app for **Windows, macOS, and Linux** �
    - If your repository is empty (missing `index.html`), the first publish automatically uploads the full static website along with `schedule.json` — then just enable GitHub Pages (**Settings → Pages → Deploy from a branch → `main`**). Subsequent publishes update `schedule.json` only.
    - Anytime after: update your schedule and click **Publish Live** (1 click), or click **Sync Live** to pull the latest schedule from your repo.
 
-### Option 2: 1-Click Publish with `serve.py` (Local Dev)
+### Option 3: 1-Click Publish with `serve.py` (Local Dev)
 Run the included zero-dependency local server:
 
 ```bash
@@ -62,7 +72,7 @@ It automatically opens the app in Edit Mode (`http://127.0.0.1:8000/?edit=1`):
 2. Click **Publish Live** (1 click) — saves `schedule.json`, commits, and pushes using your existing local `git` credentials (no GitHub tokens to create or paste).
    - Or click **Save** (`Ctrl+S` / `Cmd+S`) to save `schedule.json` to disk without pushing yet.
 
-### Option 3: Plain Static Server or Direct Edit
+### Option 4: Plain Static Server or Direct Edit
 - Run `python3 -m http.server 8000` and click **Save & Publish → Save schedule.json** (overwrites `schedule.json` via File System Access API), or edit `schedule.json` directly and push to `main`.
 
 ## Testing

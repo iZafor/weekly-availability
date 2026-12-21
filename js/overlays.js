@@ -1,5 +1,14 @@
 import { COLOR_PRESETS, DAY_META, NOTE_ICON_SVG } from "./constants.js";
-import { CAN_EDIT, IS_DESKTOP_APP, derivePagesUrlFromRepo, guessGitHubRepoFromLocation, normalizeGitHubRepo } from "./env.js";
+import {
+  CAN_EDIT,
+  IS_CLOUD_EDITOR,
+  IS_PWA_EDITOR,
+  derivePagesUrlFromRepo,
+  guessGitHubRepoFromLocation,
+  isIosDevice,
+  isStandalonePwa,
+  normalizeGitHubRepo
+} from "./env.js";
 import {
   computeStatusStats,
   escapeHtml,
@@ -341,7 +350,7 @@ export function switchModalTab(tabName) {
     if (panel) panel.hidden = name !== resolvedTab;
   });
 
-  if (openTokenSection && dom.ghTokenDetails && !IS_DESKTOP_APP) {
+  if (openTokenSection && dom.ghTokenDetails && !IS_CLOUD_EDITOR) {
     dom.ghTokenDetails.open = true;
   }
   if (resolvedTab === "slots") {
@@ -440,19 +449,20 @@ export function renderSlotEditor() {
 }
 
 export function populateModalFields() {
-  const hasServer = !IS_DESKTOP_APP && Boolean(state.localServer);
-  dom.quickDesktopBox.hidden = !IS_DESKTOP_APP;
+  const hasServer = !IS_CLOUD_EDITOR && Boolean(state.localServer);
+  dom.quickDesktopBox.hidden = !IS_CLOUD_EDITOR;
   dom.quickServerBox.hidden = !hasServer;
-  dom.quickManualBox.hidden = IS_DESKTOP_APP || hasServer;
+  dom.quickManualBox.hidden = IS_CLOUD_EDITOR || hasServer;
   if (dom.ghTokenDetails) {
-    dom.ghTokenDetails.hidden = IS_DESKTOP_APP;
+    dom.ghTokenDetails.hidden = IS_CLOUD_EDITOR;
   }
 
   const savedGh = getSavedGitHubCreds();
 
-  if (IS_DESKTOP_APP) {
+  if (IS_CLOUD_EDITOR) {
     const savedRepo = normalizeGitHubRepo(savedGh.repo || "");
-    const repo = savedRepo || normalizeGitHubRepo(state.desktopConfig.defaultRepo || "");
+    const guessedRepo = IS_PWA_EDITOR ? normalizeGitHubRepo(guessGitHubRepoFromLocation()) : "";
+    const repo = savedRepo || normalizeGitHubRepo(state.desktopConfig.defaultRepo || "") || guessedRepo;
     const branch = savedGh.branch || state.desktopConfig.defaultBranch || "main";
     const filePath = savedGh.path || state.desktopConfig.defaultPath || "schedule.json";
     const token = savedGh.token || "";
@@ -470,6 +480,27 @@ export function populateModalFields() {
       dom.desktopRepoMeta.textContent = `${savedRepo} · ${branch}`;
       const pagesUrl = derivePagesUrlFromRepo(savedRepo);
       dom.desktopLiveLink.href = pagesUrl || `https://github.com/${savedRepo}`;
+    }
+
+    if (dom.pwaInstallCard) {
+      const showInstallCard = IS_PWA_EDITOR && !isStandalonePwa();
+      dom.pwaInstallCard.hidden = !showInstallCard;
+      if (showInstallCard) {
+        const canPrompt = Boolean(state.installPromptEvent);
+        if (dom.pwaInstallModalBtn) dom.pwaInstallModalBtn.hidden = !canPrompt;
+        if (dom.pwaInstallHint) {
+          if (canPrompt) {
+            dom.pwaInstallHint.textContent =
+              "Install this editor on your home screen for full-screen mobile access and offline drafts.";
+          } else if (isIosDevice()) {
+            dom.pwaInstallHint.textContent =
+              "In Safari, tap Share → Add to Home Screen to install this editor as an app.";
+          } else {
+            dom.pwaInstallHint.textContent =
+              "Use your browser menu (Install app / Add to Home Screen) for 1-tap mobile access.";
+          }
+        }
+      }
     }
   }
 

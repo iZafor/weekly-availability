@@ -5,6 +5,8 @@ import {
   derivePagesUrlFromRepo,
   guessGitHubRepoFromLocation,
   isLocalHostOnly,
+  isPwaEditor,
+  isStandalonePwa,
   isTauriDesktop,
   normalizeGitHubRepo
 } from "../js/env.js";
@@ -40,6 +42,42 @@ describe("Environment detection", () => {
     );
     assert.equal(
       isTauriDesktop({ location: { protocol: "https:", hostname: "izafor.github.io", search: "?desktop=1" } }),
+      false
+    );
+  });
+
+  it("detects dedicated PWA editor route while keeping index.html read-only", () => {
+    assert.equal(
+      isPwaEditor({
+        __WEEKLY_AVAILABILITY_EDITOR__: true,
+        location: { pathname: "/weekly-availability/editor.html" }
+      }),
+      true
+    );
+    assert.equal(
+      isPwaEditor({ location: { pathname: "/weekly-availability/editor.html" } }),
+      true
+    );
+    assert.equal(
+      isPwaEditor({ location: { pathname: "/editor" } }),
+      true
+    );
+    assert.equal(
+      isPwaEditor({ location: { pathname: "/weekly-availability/" } }),
+      false
+    );
+    assert.equal(
+      isPwaEditor({ location: { pathname: "/weekly-availability/index.html" } }),
+      false
+    );
+
+    assert.equal(isStandalonePwa({ navigator: { standalone: true } }), true);
+    assert.equal(
+      isStandalonePwa({ matchMedia: (q) => ({ matches: q === "(display-mode: standalone)" }) }),
+      true
+    );
+    assert.equal(
+      isStandalonePwa({ navigator: { standalone: false }, matchMedia: () => ({ matches: false }) }),
       false
     );
   });

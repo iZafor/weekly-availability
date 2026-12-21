@@ -1,5 +1,5 @@
 import { DAY_META, NOTE_ICON_SVG } from "./constants.js";
-import { CAN_EDIT, IS_DESKTOP_APP } from "./env.js";
+import { CAN_EDIT, IS_CLOUD_EDITOR, IS_PWA_EDITOR, isStandalonePwa } from "./env.js";
 import {
   computeStatusStats,
   escapeHtml,
@@ -90,16 +90,19 @@ export function renderHeader() {
     }
   }
 
-  // Update toolbar buttons based on desktop app vs local publish server (serve.py)
-  const hasServer = CAN_EDIT && !IS_DESKTOP_APP && Boolean(state.localServer);
+  // Update toolbar buttons based on cloud editor (desktop / mobile PWA) vs local publish server (serve.py)
+  const hasServer = CAN_EDIT && !IS_CLOUD_EDITOR && Boolean(state.localServer);
   const canGitPush = hasServer && state.localServer.isGitRepo && Boolean(state.localServer.remoteUrl);
-  const deskCreds = IS_DESKTOP_APP ? getSavedGitHubCreds() : null;
+  const deskCreds = IS_CLOUD_EDITOR ? getSavedGitHubCreds() : null;
   const isDeskConnected = Boolean(deskCreds && deskCreds.repo && deskCreds.token);
 
-  dom.desktopSyncBtn.hidden = !(IS_DESKTOP_APP && isDeskConnected);
+  if (dom.installPwaBtn) {
+    dom.installPwaBtn.hidden = !(IS_PWA_EDITOR && !isStandalonePwa() && Boolean(state.installPromptEvent));
+  }
+  dom.desktopSyncBtn.hidden = !(IS_CLOUD_EDITOR && isDeskConnected);
   dom.quickSaveBtn.hidden = !hasServer;
   if (!state.isPublishing) {
-    if (IS_DESKTOP_APP) {
+    if (IS_CLOUD_EDITOR) {
       dom.publishBtnLabel.textContent = isDeskConnected ? "Publish Live" : "Connect & Publish";
     } else {
       dom.publishBtnLabel.textContent = canGitPush
@@ -533,12 +536,23 @@ export function renderDayFocusView(visibleDays) {
                     ? `<span class="status-pill-inline"><span>Unset</span></span>`
                     : ""
               }
+              ${
+                state.editMode
+                  ? `<button type="button" class="slot-menu-btn day-note-btn ${note ? "has-note" : ""}" data-note-cell="true" aria-label="${note ? "Edit slot note" : "Add slot note"}" title="${note ? "Edit note & color" : "Add note"}">${NOTE_ICON_SVG}</button>`
+                  : ""
+              }
             </div>
           </div>
           ${note ? `<div class="day-card-note">${NOTE_ICON_SVG}<span>${escapeHtml(note)}</span></div>` : ""}
           ${
             !status && !note && state.editMode
-              ? `<div class="day-card-meaning">Tap to add a note or choose a color</div>`
+              ? `<div class="day-card-meaning">${
+                  state.activeBrushId === "__note__" || state.data.statuses.length === 0
+                    ? "Tap to add a note or choose a color"
+                    : state.activeBrushId === "__eraser__"
+                      ? "Tap to clear color · Tap note icon for notes"
+                      : "Tap to paint · Tap note icon for notes"
+                }</div>`
               : ""
           }
         </div>

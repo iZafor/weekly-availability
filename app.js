@@ -1,5 +1,5 @@
 import { DEFAULT_DATA, STORAGE_KEYS } from "./js/constants.js";
-import { CAN_EDIT, IS_DESKTOP_APP } from "./js/env.js";
+import { CAN_EDIT, IS_CLOUD_EDITOR, IS_DESKTOP_APP } from "./js/env.js";
 import {
   applyWeeklyResetIfNeeded,
   deepClone,
@@ -8,10 +8,38 @@ import {
   normalizeData
 } from "./js/schedule-model.js";
 import { initTheme, markDraftDirty, showToast, state } from "./js/state.js";
-import { renderLiveClockAndStatus, renderSchedule } from "./js/render.js";
-import { renderAll } from "./js/overlays.js";
+import { renderHeader, renderLiveClockAndStatus, renderSchedule } from "./js/render.js";
+import { populateModalFields, renderAll } from "./js/overlays.js";
 import { detectLocalServer, syncFromGitHub } from "./js/publish.js";
 import { bindEvents } from "./js/events.js";
+
+function initPwaSupport() {
+  if (IS_DESKTOP_APP) return;
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.installPromptEvent = e;
+    renderHeader();
+    populateModalFields();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    state.installPromptEvent = null;
+    renderHeader();
+    populateModalFields();
+    showToast("Installed on your home screen");
+  });
+
+  const { protocol } = window.location;
+  if (
+    "serviceWorker" in navigator &&
+    (protocol === "https:" || protocol === "http:")
+  ) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Service worker registration is optional
+    });
+  }
+}
 
 async function init() {
   initTheme();
@@ -56,7 +84,7 @@ async function init() {
     }
 
     const params = new URLSearchParams(window.location.search);
-    if (IS_DESKTOP_APP || params.get("edit") === "1") {
+    if (IS_CLOUD_EDITOR || params.get("edit") === "1") {
       state.editMode = true;
       state.activeBrushId = state.data.statuses[0]?.id || "__note__";
     }
@@ -79,12 +107,13 @@ async function init() {
   }
 
   bindEvents();
+  initPwaSupport();
   renderAll();
   if (autoResetOnLoad) {
     showToast("New week started — schedule cleared");
   }
 
-  if (IS_DESKTOP_APP) {
+  if (IS_CLOUD_EDITOR) {
     syncFromGitHub(true);
   } else {
     detectLocalServer();

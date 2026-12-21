@@ -1257,8 +1257,16 @@ body.is-editing .slot-menu-btn {
   position: relative;
   overflow: hidden;
   cursor: pointer;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.12s ease, box-shadow 0.15s ease, opacity 0.18s ease;
+}
+
+.day-note-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  touch-action: manipulation;
 }
 
 .day-slot-card:active {
@@ -2574,9 +2582,15 @@ kbd {
   }
 }
 
+@media (display-mode: standalone) {
+  body {
+    overscroll-behavior-y: contain;
+  }
+}
+
 @media (max-width: 720px) {
   .app-shell {
-    padding: 14px 12px calc(26px + env(safe-area-inset-bottom));
+    padding: calc(14px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(26px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
     gap: 12px;
   }
 
@@ -2667,11 +2681,32 @@ kbd {
   .edit-toolbar-right {
     width: 100%;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
   }
 
   .edit-toolbar-right #publishBtn {
     margin-left: auto;
+  }
+
+  .btn,
+  .status-chip,
+  .day-pill,
+  .slot-cell,
+  .view-tab {
+    touch-action: manipulation;
+  }
+
+  .slot-menu-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+
+  .day-note-btn {
+    width: 32px;
+    height: 32px;
   }
 
   /* Compact Horizontal-Rail Status Deck */

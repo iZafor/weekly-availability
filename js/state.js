@@ -17,7 +17,8 @@ export const state = {
   localServer: null, // populated when serve.py is running
   desktopConfig: { defaultRepo: "", defaultBranch: "main", defaultPath: "schedule.json" },
   isPublishing: false,
-  fileHandle: null // File System Access API handle for 1-click re-saves
+  fileHandle: null, // File System Access API handle for 1-click re-saves
+  installPromptEvent: null // Deferred PWA beforeinstallprompt event
 };
 
 export function queryDom() {
@@ -34,7 +35,9 @@ export function queryDom() {
     editModeBtn: byId("editModeBtn"),
     editModeLabel: byId("editModeLabel"),
     editToolbar: byId("editToolbar"),
+    editHintText: byId("editHintText"),
     draftBadge: byId("draftBadge"),
+    installPwaBtn: byId("installPwaBtn"),
     desktopSyncBtn: byId("desktopSyncBtn"),
     settingsBtn: byId("settingsBtn"),
     discardDraftBtn: byId("discardDraftBtn"),
@@ -88,6 +91,9 @@ export function queryDom() {
     desktopStatusMsg: byId("desktopStatusMsg"),
     desktopDisconnectBtn: byId("desktopDisconnectBtn"),
     desktopPublishBtn: byId("desktopPublishBtn"),
+    pwaInstallCard: byId("pwaInstallCard"),
+    pwaInstallModalBtn: byId("pwaInstallModalBtn"),
+    pwaInstallHint: byId("pwaInstallHint"),
     quickServerBox: byId("quickServerBox"),
     quickManualBox: byId("quickManualBox"),
     serverRepoMeta: byId("serverRepoMeta"),
@@ -222,8 +228,18 @@ export function syncSettingsControls() {
   }
 }
 
+function syncThemeColorMeta(theme) {
+  if (typeof document === "undefined") return;
+  const color = theme === "dark" ? "#0f1013" : "#f7f6f2";
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  metas.forEach((meta) => {
+    meta.setAttribute("content", color);
+  });
+}
+
 export function setTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
+  syncThemeColorMeta(theme);
   try {
     localStorage.setItem(STORAGE_KEYS.THEME, theme);
   } catch {
@@ -237,6 +253,7 @@ export function initTheme() {
   const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
   const theme = saved || (prefersDark ? "dark" : "light");
   document.documentElement.setAttribute("data-theme", theme);
+  syncThemeColorMeta(theme);
 }
 
 export function toggleTheme() {

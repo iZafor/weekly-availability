@@ -14,7 +14,9 @@ MIME = {
     ".css": "text/css",
     ".js": "application/javascript",
     ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
     ".svg": "image/svg+xml",
+    ".png": "image/png",
 }
 
 
@@ -559,9 +561,13 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
             uploaded_paths = {entry["path"] for entry in tree_payloads[0]["tree"]}
             for required in (
                 "index.html",
+                "editor.html",
                 "styles.css",
                 "app.js",
                 "favicon.svg",
+                "manifest.webmanifest",
+                "editor.webmanifest",
+                "sw.js",
                 ".nojekyll",
                 "schedule.json",
                 "js/constants.js",
@@ -630,6 +636,100 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
             # Toggle reflects enabled state in Settings
             page.locator("#settingsBtn").click()
             self.assertTrue(page.locator("#settingResetAtWeekEnd").is_checked())
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_mobile_pwa_editor_touch_painting_notes_and_publish(self):
+        page = self.browser.new_page(
+            viewport={"width": 390, "height": 844},
+            is_mobile=True,
+            has_touch=True,
+        )
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
+        put_calls = []
+
+        def serve_pwa(route):
+            url = route.request.url
+            if "api.github.com/repos/" in url and "/contents/" in url:
+                repo_part = url.split("api.github.com/repos/", 1)[1].split("/contents/", 1)[0]
+                if route.request.method == "GET":
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "pwa_sha_1"}))
+                    return
+                if route.request.method == "PUT":
+                    put_calls.append({"repo": repo_part, "body": json.loads(route.request.post_data)})
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"commit": {"sha": "pwa_commit_1"}}))
+                    return
+            if url.startswith("https://izafor.github.io/weekly-availability"):
+                rel = url.split("/weekly-availability", 1)[1].split("?")[0].lstrip("/") or "index.html"
+                if rel == "schedule.json":
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(FIXTURE_SCHEDULE),
+                    )
+                    return
+                fp = ROOT / rel
+                if fp.exists():
+                    route.fulfill(
+                        status=200,
+                        content_type=MIME.get(fp.suffix, "application/octet-stream"),
+                        body=fp.read_bytes(),
+                    )
+                    return
+            route.abort()
+
+        try:
+            page.route("**/*", serve_pwa)
+            page.goto("https://izafor.github.io/weekly-availability/editor.html", wait_until="domcontentloaded")
+            page.wait_for_selector(".day-slot-card")
+
+            # Dedicated editor manifest & auto edit mode in Day View on mobile
+            self.assertEqual(page.locator('link[rel="manifest"]').get_attribute("href"), "./editor.webmanifest")
+            self.assertTrue(page.locator("#editToolbar").is_visible())
+            self.assertTrue(page.locator("#dayFocusView").is_visible())
+
+            # Select Sunday explicitly, pick Busy brush, and 1-tap paint slot s1 without opening popover
+            page.locator('[data-select-day="sun"]').tap()
+            page.locator('#statusChips .status-chip[data-status-id="busy"]').tap()
+            sun_s1_card = page.locator('.day-slot-card[data-day="sun"][data-slot="s1"]')
+            sun_s1_card.tap()
+            self.assertIn("Busy", sun_s1_card.inner_text())
+            self.assertFalse(page.locator("#cellPopover").is_visible())
+
+            # Tap the Day View note icon to add a note cleanly
+            sun_s1_card.locator('[data-note-cell="true"]').tap()
+            self.assertTrue(page.locator("#cellPopover").is_visible())
+            page.locator("#popoverNoteInput").fill("Mobile check-in")
+            page.locator("[data-close-popover]").tap()
+            self.assertIn("Mobile check-in", sun_s1_card.inner_text())
+
+            # Week View tap paints cleanly and keeps scroll at 0
+            page.locator('.view-tab[data-view="week"]').tap()
+            page.wait_for_selector(".slot-cell")
+            self.assertEqual(page.locator("#scheduleGridWrap").evaluate("el => el.scrollLeft"), 0)
+            page.locator('#statusChips .status-chip[data-status-id="available"]').tap()
+            page.locator('.slot-cell[data-day="sun"][data-slot="s1"]').tap()
+            self.assertIn("Available", page.locator('.slot-cell[data-day="sun"][data-slot="s1"]').inner_text())
+
+            # Publish modal auto-prefills GitHub Pages repo and shows PWA install tip
+            page.locator("#publishBtn").tap()
+            self.assertEqual(page.locator("#deskRepo").input_value(), "izafor/weekly-availability")
+            self.assertTrue(page.locator("#pwaInstallCard").is_visible())
+            page.locator("#deskToken").fill("github_pat_mobile")
+            page.locator("#desktopPublishBtn").tap()
+            page.wait_for_timeout(250)
+
+            self.assertEqual(len(put_calls), 1)
+            self.assertEqual(put_calls[0]["repo"], "izafor/weekly-availability")
+            page.locator("#doneModalBtn").tap()
+
+            # 1-tap re-publish works directly from toolbar
+            self.assertEqual(page.locator("#publishBtnLabel").inner_text(), "Publish Live")
+            page.locator("#publishBtn").tap()
+            page.wait_for_timeout(250)
+            self.assertEqual(len(put_calls), 2)
             self.assertEqual(errors, [], f"Runtime errors: {errors}")
         finally:
             page.close()

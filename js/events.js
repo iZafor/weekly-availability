@@ -1,5 +1,5 @@
 import { COLOR_PRESETS, PRESET_SLOTS, STORAGE_KEYS } from "./constants.js";
-import { CAN_EDIT, IS_DESKTOP_APP } from "./env.js";
+import { CAN_EDIT, IS_CLOUD_EDITOR, IS_DESKTOP_APP } from "./env.js";
 import {
   computeStatusStats,
   createNextSlot,
@@ -84,6 +84,20 @@ export function applyBrushToCell(dayKey, slotId) {
   renderLiveClockAndStatus();
 }
 
+async function triggerPwaInstall() {
+  const promptEvent = state.installPromptEvent;
+  if (!promptEvent) return;
+  state.installPromptEvent = null;
+  try {
+    promptEvent.prompt();
+    await promptEvent.userChoice;
+  } catch {
+    // Ignore dismissed or cancelled install prompts
+  }
+  renderHeader();
+  populateModalFields();
+}
+
 function bindHeaderEvents() {
   dom.themeToggleBtn.addEventListener("click", toggleTheme);
   dom.colorGuideBtn.addEventListener("click", () => {
@@ -95,6 +109,9 @@ function bindHeaderEvents() {
   dom.popoverBackdrop.addEventListener("click", closeCellPopover);
 
   dom.editModeBtn.addEventListener("click", () => setEditMode(!state.editMode));
+  if (dom.installPwaBtn) {
+    dom.installPwaBtn.addEventListener("click", triggerPwaInstall);
+  }
   dom.desktopSyncBtn.addEventListener("click", () => {
     if (state.hasDraft && !confirm("Reload live schedule from your website? Unsaved changes will be replaced.")) {
       return;
@@ -103,7 +120,7 @@ function bindHeaderEvents() {
   });
   dom.quickSaveBtn.addEventListener("click", () => saveViaLocalServer());
   dom.publishBtn.addEventListener("click", () => {
-    if (IS_DESKTOP_APP) {
+    if (IS_CLOUD_EDITOR) {
       const saved = getSavedGitHubCreds();
       if (saved.repo && saved.token) {
         publishFromDesktop(saved);
@@ -217,16 +234,12 @@ function handleEmptyStateAction(target) {
 }
 
 function bindGridEvents() {
-  dom.scheduleGrid.addEventListener("click", (e) => {
-    handleEmptyStateAction(e.target);
-  });
+  let touchTapStart = null;
 
-  dom.scheduleGrid.addEventListener("mousedown", (e) => {
-    if (e.button !== 0) return;
-
-    const enableBtn = e.target.closest("[data-enable-slot-day]");
+  function handleGridCellAction(target, { isMouseDown = false, event = null } = {}) {
+    const enableBtn = target.closest("[data-enable-slot-day]");
     if (enableBtn && state.editMode) {
-      e.preventDefault();
+      if (event) event.preventDefault();
       const [slotId, dayKey] = enableBtn.dataset.enableSlotDay.split(":");
       const slot = state.data.slots.find((s) => s.id === slotId);
       if (slot) {
@@ -243,28 +256,60 @@ function bindGridEvents() {
       return;
     }
 
-    const noteBtn = e.target.closest("[data-note-cell]");
-    const cell = e.target.closest(".slot-cell");
+    const noteBtn = target.closest("[data-note-cell]");
+    const cell = target.closest(".slot-cell");
     if (!cell) return;
 
     if (noteBtn) {
-      e.stopPropagation();
+      if (event) event.stopPropagation();
       openCellPopover(cell.dataset.day, cell.dataset.slot, cell, true);
       return;
     }
 
     if (state.editMode) {
-      e.preventDefault();
+      if (event && isMouseDown) event.preventDefault();
       if (state.activeBrushId === "__note__") {
         openCellPopover(cell.dataset.day, cell.dataset.slot, cell, true);
         return;
       }
       closeCellPopover();
-      state.isPainting = true;
+      if (isMouseDown) {
+        state.isPainting = true;
+      }
       applyBrushToCell(cell.dataset.day, cell.dataset.slot);
     } else {
       openCellPopover(cell.dataset.day, cell.dataset.slot, cell);
     }
+  }
+
+  dom.scheduleGrid.addEventListener("click", (e) => {
+    handleEmptyStateAction(e.target);
+  });
+
+  dom.scheduleGrid.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") {
+      touchTapStart = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      return;
+    }
+    if (e.button !== 0) return;
+    handleGridCellAction(e.target, { isMouseDown: true, event: e });
+  });
+
+  dom.scheduleGrid.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "touch" && touchTapStart && touchTapStart.pointerId === e.pointerId) {
+      const dx = Math.abs(e.clientX - touchTapStart.x);
+      const dy = Math.abs(e.clientY - touchTapStart.y);
+      touchTapStart = null;
+      if (dx < 10 && dy < 10) {
+        handleGridCellAction(e.target, { isMouseDown: false, event: e });
+      }
+    }
+    state.isPainting = false;
+  });
+
+  dom.scheduleGrid.addEventListener("pointercancel", () => {
+    touchTapStart = null;
+    state.isPainting = false;
   });
 
   dom.scheduleGrid.addEventListener("mouseover", (e) => {
@@ -272,6 +317,10 @@ function bindGridEvents() {
     const cell = e.target.closest(".slot-cell");
     if (!cell) return;
     applyBrushToCell(cell.dataset.day, cell.dataset.slot);
+  });
+
+  window.addEventListener("pointerup", () => {
+    state.isPainting = false;
   });
 
   window.addEventListener("mouseup", () => {
@@ -304,9 +353,41 @@ function bindGridEvents() {
 
   dom.dayFocusView.addEventListener("click", (e) => {
     if (handleEmptyStateAction(e.target)) return;
+    const noteBtn = e.target.closest("[data-note-cell]");
     const card = e.target.closest(".day-slot-card");
     if (!card) return;
-    openCellPopover(card.dataset.day, card.dataset.slot, card, state.editMode && state.activeBrushId === "__note__");
+    if (noteBtn) {
+      e.stopPropagation();
+      openCellPopover(card.dataset.day, card.dataset.slot, card, true);
+      return;
+    }
+    if (state.editMode) {
+      if (state.activeBrushId === "__note__") {
+        openCellPopover(card.dataset.day, card.dataset.slot, card, true);
+        return;
+      }
+      closeCellPopover();
+      applyBrushToCell(card.dataset.day, card.dataset.slot);
+    } else {
+      openCellPopover(card.dataset.day, card.dataset.slot, card, false);
+    }
+  });
+
+  dom.dayFocusView.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const noteBtn = e.target.closest("[data-note-cell]");
+    const card = e.target.closest(".day-slot-card");
+    if (!card) return;
+    e.preventDefault();
+    if (noteBtn || (state.editMode && state.activeBrushId === "__note__")) {
+      openCellPopover(card.dataset.day, card.dataset.slot, card, true);
+      return;
+    }
+    if (state.editMode) {
+      applyBrushToCell(card.dataset.day, card.dataset.slot);
+    } else {
+      openCellPopover(card.dataset.day, card.dataset.slot, card, false);
+    }
   });
 
   dom.cellPopover.addEventListener("click", (e) => {
@@ -326,7 +407,7 @@ function bindGridEvents() {
     }
   });
 
-  document.addEventListener("mousedown", (e) => {
+  document.addEventListener("pointerdown", (e) => {
     if (dom.cellPopover.hidden) return;
     if (dom.cellPopover.contains(e.target)) return;
     if (e.target.closest(".slot-cell") || e.target.closest(".day-slot-card")) return;
@@ -531,6 +612,9 @@ function bindModalEvents() {
     renderHeader();
     showToast("Disconnected from GitHub");
   });
+  if (dom.pwaInstallModalBtn) {
+    dom.pwaInstallModalBtn.addEventListener("click", triggerPwaInstall);
+  }
 
   dom.localSaveOnlyBtn.addEventListener("click", () => saveViaLocalServer());
   dom.localPublishBtn.addEventListener("click", () => publishViaLocalServer(dom.localCommitMsg.value));

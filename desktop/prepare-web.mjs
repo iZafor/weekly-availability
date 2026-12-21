@@ -8,10 +8,14 @@ const outDir = path.join(desktopDir, "web-dist");
 
 const WEB_FILES = [
   "index.html",
+  "editor.html",
   "styles.css",
   "app.js",
   "schedule.json",
-  "favicon.svg"
+  "favicon.svg",
+  "manifest.webmanifest",
+  "editor.webmanifest",
+  "sw.js"
 ];
 
 const WEB_DIRS = ["js"];

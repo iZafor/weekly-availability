@@ -1,5 +1,5 @@
 import { STORAGE_KEYS } from "./constants.js";
-import { CAN_EDIT, IS_DESKTOP_APP, derivePagesUrlFromRepo, normalizeGitHubRepo } from "./env.js";
+import { CAN_EDIT, IS_CLOUD_EDITOR, derivePagesUrlFromRepo, normalizeGitHubRepo } from "./env.js";
 import {
   applyWeeklyResetIfNeeded,
   decodeBase64Utf8,
@@ -179,7 +179,7 @@ function encodeGitHubPath(filePath) {
 }
 
 export async function syncFromGitHub(silent = false) {
-  if (!IS_DESKTOP_APP) return false;
+  if (!IS_CLOUD_EDITOR) return false;
   const saved = getSavedGitHubCreds();
   const repo = normalizeGitHubRepo(saved.repo || "");
   const branch = (saved.branch || state.desktopConfig.defaultBranch || "main").trim() || "main";
@@ -247,9 +247,13 @@ export async function syncFromGitHub(silent = false) {
 
 const DEFAULT_SITE_FILES = [
   "index.html",
+  "editor.html",
   "styles.css",
   "app.js",
   "favicon.svg",
+  "manifest.webmanifest",
+  "editor.webmanifest",
+  "sw.js",
   "js/constants.js",
   "js/env.js",
   "js/events.js",
@@ -525,7 +529,7 @@ export function showDesktopStatus(text, type, links = []) {
 }
 
 export async function publishFromDesktop(overrideCreds = null) {
-  if (!IS_DESKTOP_APP || state.isPublishing) return;
+  if (!IS_CLOUD_EDITOR || state.isPublishing) return;
   const saved = overrideCreds || getSavedGitHubCreds();
   const repo = normalizeGitHubRepo(saved.repo || "");
   const branch = String(saved.branch || "main").trim() || "main";

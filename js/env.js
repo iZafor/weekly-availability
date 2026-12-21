@@ -87,5 +87,32 @@ export function derivePagesUrlFromRepo(repo) {
   return `https://${owner.toLowerCase()}.github.io/${name}/`;
 }
 
+export function isPwaEditor(win = globalThis.window) {
+  if (!win || !win.location) return false;
+  if (Boolean(win.__WEEKLY_AVAILABILITY_EDITOR__)) {
+    return true;
+  }
+  const pathname = (win.location.pathname || "").toLowerCase();
+  return /(?:^|\/)editor(?:\.html)?\/?$/.test(pathname);
+}
+
+export function isStandalonePwa(win = globalThis.window) {
+  if (!win) return false;
+  if (win.navigator && win.navigator.standalone === true) return true;
+  if (typeof win.matchMedia === "function" && win.matchMedia("(display-mode: standalone)").matches) {
+    return true;
+  }
+  return false;
+}
+
+export function isIosDevice(win = globalThis.window) {
+  const ua = win?.navigator?.userAgent || "";
+  const platform = win?.navigator?.platform || "";
+  const maxTouch = win?.navigator?.maxTouchPoints || 0;
+  return /iPhone|iPad|iPod/i.test(ua) || (platform === "MacIntel" && maxTouch > 1);
+}
+
 export const IS_DESKTOP_APP = isTauriDesktop();
-export const CAN_EDIT = IS_DESKTOP_APP || isLocalHostOnly();
+export const IS_PWA_EDITOR = isPwaEditor();
+export const IS_CLOUD_EDITOR = IS_DESKTOP_APP || IS_PWA_EDITOR;
+export const CAN_EDIT = IS_CLOUD_EDITOR || isLocalHostOnly();

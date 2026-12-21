@@ -5,9 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#f7f6f2" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0f1013" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Availability" />
   <title>Weekly Availability</title>
   <meta name="description" content="Interactive weekly availability schedule." />
+  <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -71,6 +77,7 @@
           <span id="draftBadge" class="draft-badge" hidden>Unsaved draft</span>
         </div>
         <div class="edit-toolbar-right">
+          <button type="button" id="installPwaBtn" class="btn btn-ghost btn-sm" title="Install as an app on your home screen" hidden>Install App</button>
           <button type="button" id="desktopSyncBtn" class="btn btn-ghost btn-sm" title="Reload latest schedule from your live website" hidden>Sync Live</button>
           <button type="button" id="settingsBtn" class="btn btn-ghost btn-sm">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -401,6 +408,16 @@
                 <button type="submit" id="desktopPublishBtn" class="btn btn-accent">Save &amp; Publish Live</button>
               </div>
             </form>
+
+            <div id="pwaInstallCard" class="quick-tip-card" hidden>
+              <div class="quick-card-head">
+                <strong>Install on your phone</strong>
+                <button type="button" id="pwaInstallModalBtn" class="btn btn-secondary btn-xs" hidden>Install App</button>
+              </div>
+              <p class="panel-intro" id="pwaInstallHint" style="margin:0;">
+                Add this editor to your home screen for quick 1-tap access and offline support.
+              </p>
+            </div>
           </div>
 
           <!-- Local serve.py server -->
