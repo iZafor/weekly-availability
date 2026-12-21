@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - "desktop/**"
+      - "docs/**"
       - "tests/**"
       - "serve.py"
       - "README.md"
