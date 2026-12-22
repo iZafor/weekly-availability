@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.1.0)"
+        description: "Release tag (e.g. v1.2.0)"
         required: true
-        default: "v1.1.0"
+        default: "v1.2.0"
 
 permissions:
   contents: write
@@ -93,13 +93,9 @@ jobs:
             Lightweight desktop app for updating your Weekly Availability schedule — no Python, Git, or terminal required.
 
             ### What's New
-            - **Works with any GitHub repo (even brand-new empty repos)**: Connect your own repository — on first publish to an empty repo, the app automatically pushes the full Weekly Availability website alongside `schedule.json`.
-            - **Empty default schedule & setup UI**: Starts with a clean empty state and quick actions to add custom time slots or load the 6 preset windows.
-            - **Custom time slots & visible days**: Add, edit, sort, enable/disable, or remove time slots with per-day selection.
-            - **Independent per-slot notes**: Add notes to any time slot with or without assigning a status color (`N` or the note icon).
-            - **Flexible status colors**: Simplified name + color statuses, scrollable status deck, and support for removing all custom colors while keeping built-in **No color**.
-            - **Redesigned Settings studio**: Live general settings, Time Slots manager, Publish panel, and Data & Reset controls.
-            - **Automatic end-of-week reset**: Optional setting to clear assigned colors and notes automatically when a new week starts.
+            - **Automatic GitHub Pages Actions workflow on empty repos**: On first publish to a brand-new empty repository, the app now creates `.github/workflows/pages.yml` (when your token has **Workflows: Read and write**) and triggers deployment automatically.
+            - **Bundled installable mobile PWA editor**: Bootstrapping a new repository now includes the installable mobile editor (`editor.html`), web manifests, service worker, and app icons alongside the public schedule viewer.
+            - **Light default theme & UI polish**: Defaults to the crisp light theme with refined Settings UI, improved touch editing UX, and iOS safe-area support.
 
             ### Download
             - **Windows**: `.msi` or `-setup.exe`
