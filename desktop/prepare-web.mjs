@@ -18,7 +18,7 @@ const WEB_FILES = [
   "sw.js"
 ];
 
-const WEB_DIRS = ["js"];
+const WEB_DIRS = ["js", "icons"];
 
 function detectDefaultRepo() {
   // Keep distributed desktop builds repo-agnostic by default so anyone can connect their own repo.

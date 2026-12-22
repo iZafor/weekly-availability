@@ -383,7 +383,7 @@
                   <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="inline-link">Get a key ↗</a>
                 </span>
                 <input type="password" id="deskToken" placeholder="Paste your GitHub access key…" autocomplete="off" required />
-                <small class="field-hint">Set <strong>Repository access</strong> to this repo and <strong>Repository permissions → Contents</strong> to <strong>Read and write</strong>.</small>
+                <small class="field-hint">Set <strong>Repository access</strong> to this repo and <strong>Repository permissions → Contents</strong> to <strong>Read and write</strong>. For new empty repos using GitHub Actions Pages, also enable <strong>Workflows: Read and write</strong>.</small>
               </label>
 
               <details class="advanced-details">
@@ -503,7 +503,7 @@
               </div>
 
               <label class="field">
-                <span>Personal Access Token (Contents: Read &amp; Write)</span>
+                <span>Personal Access Token (Contents: Read &amp; Write; add Workflows for new repos)</span>
                 <input type="password" id="ghToken" placeholder="github_pat_..." autocomplete="off" required />
               </label>
 

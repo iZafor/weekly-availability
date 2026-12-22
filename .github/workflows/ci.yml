@@ -47,6 +47,7 @@ jobs:
           test -f desktop/web-dist/desktop-config.json
           test -f desktop/web-dist/site-manifest.json
           test -d desktop/web-dist/js
+          test -d desktop/web-dist/icons
 
   e2e:
     name: Playwright E2E Tests

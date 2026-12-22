@@ -108,8 +108,8 @@ jobs:
 
             ### First-Time Setup
             1. Open **Weekly Availability**.
-            2. Click **Connect & Publish**, enter your own GitHub repository (`owner/repo` or URL — even a brand-new empty repo), and paste your GitHub fine-grained access key (scoped to your repository with **Contents: Read and write**).
-            3. Add your time slots and statuses, then click **Publish Live** anytime! (For a brand-new repo, enable GitHub Pages under **Settings → Pages → Deploy from a branch → main**.)
+            2. Click **Connect & Publish**, enter your own GitHub repository (`owner/repo` or URL — even a brand-new empty repo), and paste your GitHub fine-grained access key (scoped to your repository with **Contents: Read and write**, plus **Workflows: Read and write** to auto-create the GitHub Actions Pages workflow on new repos).
+            3. Add your time slots and statuses, then click **Publish Live** anytime! (For a brand-new repo, enable GitHub Pages under **Settings → Pages → Source → GitHub Actions** once — or **Deploy from a branch → main** if you did not grant Workflows permission.)
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

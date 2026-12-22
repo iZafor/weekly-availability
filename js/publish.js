@@ -261,8 +261,71 @@ const DEFAULT_SITE_FILES = [
   "js/publish.js",
   "js/render.js",
   "js/schedule-model.js",
-  "js/state.js"
+  "js/state.js",
+  "icons/icon-180.png",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "icons/icon-maskable-512.png"
 ];
+
+const BINARY_FILE_RE = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|eot|pdf)$/i;
+
+export function isBinaryPath(filePath) {
+  return BINARY_FILE_RE.test(String(filePath || ""));
+}
+
+function encodeBase64Bytes(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export function buildPagesWorkflowYaml(branch = "main", baseDir = "") {
+  const cleanBranch = String(branch || "main").trim() || "main";
+  const deployPath = String(baseDir || "").trim().replace(/^\/+|\/+$/g, "") || ".";
+  return [
+    "name: Deploy to GitHub Pages",
+    "",
+    "on:",
+    "  push:",
+    "    branches:",
+    `      - ${JSON.stringify(cleanBranch)}`,
+    "  workflow_dispatch:",
+    "",
+    "permissions:",
+    "  contents: read",
+    "  pages: write",
+    "  id-token: write",
+    "",
+    "concurrency:",
+    "  group: pages",
+    "  cancel-in-progress: true",
+    "",
+    "jobs:",
+    "  deploy:",
+    "    environment:",
+    "      name: github-pages",
+    "      url: ${{ steps.deployment.outputs.page_url }}",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - name: Checkout",
+    "        uses: actions/checkout@v4",
+    "      - name: Configure Pages",
+    "        uses: actions/configure-pages@v5",
+    "      - name: Upload site",
+    "        uses: actions/upload-pages-artifact@v3",
+    "        with:",
+    `          path: ${JSON.stringify(deployPath)}`,
+    "      - name: Deploy",
+    "        id: deployment",
+    "        uses: actions/deploy-pages@v4",
+    ""
+  ].join("\n");
+}
 
 function getBaseDir(filePath) {
   const clean = String(filePath || "schedule.json").trim().replace(/^\/+/, "");
@@ -306,17 +369,24 @@ async function loadLocalSiteFiles() {
       if (!res.ok) {
         throw new Error(`Could not load bundled app file "${relPath}" (${res.status})`);
       }
-      return { path: relPath, content: await res.text() };
+      if (isBinaryPath(relPath)) {
+        return {
+          path: relPath,
+          encoding: "base64",
+          content: encodeBase64Bytes(await res.arrayBuffer())
+        };
+      }
+      return { path: relPath, encoding: "utf-8", content: await res.text() };
     })
   );
 
   if (!fetched.some((f) => f.path === ".nojekyll")) {
-    fetched.push({ path: ".nojekyll", content: "\n" });
+    fetched.push({ path: ".nojekyll", encoding: "utf-8", content: "\n" });
   }
   return fetched;
 }
 
-async function bootstrapSiteAndSchedule({ repo, branch, baseDir, schedulePath, payloadStr, headers }) {
+async function bootstrapSiteFiles({ repo, branch, baseDir, headers }) {
   const repoApi = `https://api.github.com/repos/${repo}`;
   const encodedBranch = encodeGitHubPath(branch);
 
@@ -391,19 +461,36 @@ async function bootstrapSiteAndSchedule({ repo, branch, baseDir, schedulePath, p
   }
 
   const siteFiles = await loadLocalSiteFiles();
-  const cleanSchedulePath = String(schedulePath || "schedule.json").trim().replace(/^\/+/, "") || "schedule.json";
-  const treeEntries = siteFiles.map(({ path, content }) => ({
-    path: `${baseDir}${path}`,
-    mode: "100644",
-    type: "blob",
-    content
-  }));
-  treeEntries.push({
-    path: cleanSchedulePath,
-    mode: "100644",
-    type: "blob",
-    content: payloadStr
-  });
+  const treeEntries = await Promise.all(
+    siteFiles.map(async ({ path, content, encoding }) => {
+      if (encoding === "base64") {
+        const blobRes = await fetch(`${repoApi}/git/blobs`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ content, encoding: "base64" })
+        });
+        if (!blobRes.ok) {
+          const errJson = await blobRes.json().catch(() => ({}));
+          throw new Error(
+            formatGitHubError(blobRes.status, errJson, repo, branch, `Failed to upload asset "${path}"`)
+          );
+        }
+        const blobJson = await blobRes.json();
+        return {
+          path: `${baseDir}${path}`,
+          mode: "100644",
+          type: "blob",
+          sha: blobJson.sha
+        };
+      }
+      return {
+        path: `${baseDir}${path}`,
+        mode: "100644",
+        type: "blob",
+        content
+      };
+    })
+  );
 
   const treeRes = await fetch(`${repoApi}/git/trees`, {
     method: "POST",
@@ -423,7 +510,7 @@ async function bootstrapSiteAndSchedule({ repo, branch, baseDir, schedulePath, p
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
     body: JSON.stringify({
-      message: "Publish Weekly Availability website and schedule",
+      message: "Publish Weekly Availability website",
       tree: treeJson.sha,
       parents: [headSha]
     })
@@ -445,6 +532,83 @@ async function bootstrapSiteAndSchedule({ repo, branch, baseDir, schedulePath, p
   }
 }
 
+async function ensurePagesWorkflow({ repo, branch, baseDir, headers }) {
+  const repoApi = `https://api.github.com/repos/${repo}`;
+  const workflowsDirPath = encodeGitHubPath(".github/workflows");
+
+  try {
+    const listRes = await fetch(`${repoApi}/contents/${workflowsDirPath}?ref=${encodeURIComponent(branch)}`, {
+      headers
+    });
+    if (listRes.ok) {
+      const entries = await listRes.json().catch(() => null);
+      const hasWorkflowFile = Array.isArray(entries)
+        ? entries.some((item) => item && /\.ya?ml$/i.test(String(item.name || "")))
+        : true;
+      if (hasWorkflowFile) {
+        return { exists: true, created: false, missingPermission: false };
+      }
+    } else if (listRes.status !== 404) {
+      return { exists: false, created: false, missingPermission: false };
+    }
+
+    const workflowPath = encodeGitHubPath(".github/workflows/pages.yml");
+    const putRes = await fetch(`${repoApi}/contents/${workflowPath}`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "Add GitHub Pages deployment workflow",
+        content: encodeBase64Utf8(buildPagesWorkflowYaml(branch, baseDir)),
+        branch
+      })
+    });
+    if (putRes.ok) {
+      return { exists: true, created: true, missingPermission: false };
+    }
+    if (putRes.status === 403 || putRes.status === 404 || putRes.status === 422) {
+      return { exists: false, created: false, missingPermission: true };
+    }
+  } catch {
+    // Best-effort — never block publishing the static website and schedule
+  }
+  return { exists: false, created: false, missingPermission: false };
+}
+
+async function ensurePagesWorkflowMode({ repo, headers }) {
+  const pagesApi = `https://api.github.com/repos/${repo}/pages`;
+  try {
+    const getRes = await fetch(pagesApi, { headers });
+    if (getRes.ok) {
+      const pagesJson = await getRes.json().catch(() => ({}));
+      return { configured: pagesJson?.build_type === "workflow", alreadyConfigured: true };
+    }
+    if (getRes.status === 404) {
+      const postRes = await fetch(pagesApi, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ build_type: "workflow" })
+      });
+      return { configured: postRes.ok, alreadyConfigured: false };
+    }
+  } catch {
+    // Best-effort — Pages creation requires Pages + Administration write permissions
+  }
+  return { configured: false, alreadyConfigured: false };
+}
+
+async function triggerPagesWorkflowDispatch({ repo, branch, headers }) {
+  const dispatchApi = `https://api.github.com/repos/${repo}/actions/workflows/pages.yml/dispatches`;
+  try {
+    await fetch(dispatchApi, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: branch })
+    });
+  } catch {
+    // Best-effort — schedule.json PUT already triggers on: push
+  }
+}
+
 export async function pushToGitHubApi({ repo, branch, filePath, token, message }) {
   const encodedPath = encodeGitHubPath(filePath);
   const baseDir = getBaseDir(filePath);
@@ -456,27 +620,24 @@ export async function pushToGitHubApi({ repo, branch, filePath, token, message }
     "X-GitHub-Api-Version": "2022-11-28"
   };
 
-  // Check whether the static website is already present in this repo; if not, publish the full site + schedule.
+  let bootstrapped = false;
+
+  // Check whether the static website is already present in this repo; if not, publish the full site first.
   const indexRes = await fetch(`${indexApi}?ref=${encodeURIComponent(branch)}`, { headers });
   if (indexRes.status === 404) {
-    state.data.updatedAt = new Date().toISOString();
-    const payloadStr = JSON.stringify(state.data, null, 2) + "\n";
-    await bootstrapSiteAndSchedule({
-      repo,
-      branch,
-      baseDir,
-      schedulePath: filePath,
-      payloadStr,
-      headers
-    });
-    state.publishedData = deepClone(state.data);
-    clearDraft();
-    renderAll();
-    return { bootstrapped: true };
-  }
-  if (!indexRes.ok) {
+    await bootstrapSiteFiles({ repo, branch, baseDir, headers });
+    bootstrapped = true;
+  } else if (!indexRes.ok) {
     const errJson = await indexRes.json().catch(() => ({}));
     throw new Error(formatGitHubError(indexRes.status, errJson, repo, branch, "GitHub returned an error"));
+  }
+
+  // Ensure a GitHub Pages Actions workflow exists BEFORE committing schedule.json via the Contents API,
+  // because Git Data API ref updates (PATCH /git/refs) do not trigger push workflows while Contents PUT does.
+  const workflow = await ensurePagesWorkflow({ repo, branch, baseDir, headers });
+  let pagesResult = { configured: false, alreadyConfigured: false };
+  if (workflow.exists && (bootstrapped || workflow.created)) {
+    pagesResult = await ensurePagesWorkflowMode({ repo, headers });
   }
 
   let sha = undefined;
@@ -496,7 +657,7 @@ export async function pushToGitHubApi({ repo, branch, filePath, token, message }
     method: "PUT",
     headers: { ...headers, "Content-Type": "application/json" },
     body: JSON.stringify({
-      message,
+      message: bootstrapped ? "Publish Weekly Availability schedule" : message,
       content: encodeBase64Utf8(payloadStr),
       branch,
       ...(sha ? { sha } : {})
@@ -508,10 +669,77 @@ export async function pushToGitHubApi({ repo, branch, filePath, token, message }
     throw new Error(formatGitHubError(putRes.status, errJson, repo, branch));
   }
 
+  if (workflow.created) {
+    await triggerPagesWorkflowDispatch({ repo, branch, headers });
+  }
+
   state.publishedData = deepClone(state.data);
   clearDraft();
   renderAll();
-  return { bootstrapped: false };
+  return {
+    bootstrapped,
+    workflowExists: workflow.exists,
+    workflowCreated: workflow.created,
+    workflowMissingPermission: workflow.missingPermission,
+    pagesConfigured: Boolean(pagesResult?.configured)
+  };
+}
+
+function formatPublishSuccess({ repo, branch, pagesUrl, result }) {
+  const pagesSettingsUrl = `https://github.com/${repo}/settings/pages`;
+  const actionsUrl = `https://github.com/${repo}/actions`;
+  const siteLink = pagesUrl ? [{ label: "View Website ↗", url: pagesUrl }] : [];
+
+  if (result?.bootstrapped) {
+    if (result.workflowExists && result.pagesConfigured) {
+      return {
+        toast: "Published website, workflow & schedule!",
+        text: "Published the full Weekly Availability website, GitHub Pages workflow, and schedule! GitHub Actions is deploying your live site now.",
+        links: [{ label: "Actions ↗", url: actionsUrl }, ...siteLink]
+      };
+    }
+    if (result.workflowExists) {
+      return {
+        toast: "Published website, workflow & schedule!",
+        text: "Published the full Weekly Availability website, GitHub Pages workflow, and schedule! Enable GitHub Pages (Source → GitHub Actions) once if this is a new repo.",
+        links: [
+          { label: "Pages Settings ↗", url: pagesSettingsUrl },
+          { label: "Actions ↗", url: actionsUrl },
+          ...siteLink
+        ]
+      };
+    }
+    return {
+      toast: "Published full website & schedule!",
+      text: `Published the full website and schedule! To deploy via GitHub Actions, enable Workflows: Read and write on your access key and publish again — or set GitHub Pages to Deploy from a branch (${branch}).`,
+      links: [{ label: "Pages Settings ↗", url: pagesSettingsUrl }, ...siteLink]
+    };
+  }
+
+  if (result?.workflowCreated) {
+    if (result.pagesConfigured) {
+      return {
+        toast: "Published & added Pages workflow!",
+        text: "Published schedule and added the GitHub Pages workflow! GitHub Actions is deploying your live site now.",
+        links: [{ label: "Actions ↗", url: actionsUrl }, ...siteLink]
+      };
+    }
+    return {
+      toast: "Published & added Pages workflow!",
+      text: "Published schedule and added the GitHub Pages workflow! Make sure Settings → Pages Source is set to GitHub Actions.",
+      links: [
+        { label: "Pages Settings ↗", url: pagesSettingsUrl },
+        { label: "Actions ↗", url: actionsUrl },
+        ...siteLink
+      ]
+    };
+  }
+
+  return {
+    toast: "Published! Your website updates in ~30s",
+    text: "Published! Your live website updates in ~30 seconds.",
+    links: siteLink
+  };
 }
 
 export function showDesktopStatus(text, type, links = []) {
@@ -571,27 +799,10 @@ export async function publishFromDesktop(overrideCreds = null) {
     }
     const pagesUrl = derivePagesUrlFromRepo(repo);
     populateModalFields();
-    if (result?.bootstrapped) {
-      showToast("Published full website & schedule!");
-      if (!dom.appModal.hidden) {
-        showDesktopStatus(
-          `Published the full Weekly Availability website and schedule! Enable GitHub Pages (Deploy from branch → ${branch}) if this is a new repo.`,
-          "success",
-          [
-            { label: "Pages Settings ↗", url: `https://github.com/${repo}/settings/pages` },
-            ...(pagesUrl ? [{ label: "View Website ↗", url: pagesUrl }] : [])
-          ]
-        );
-      }
-    } else {
-      showToast("Published! Your website updates in ~30s");
-      if (!dom.appModal.hidden) {
-        showDesktopStatus(
-          "Published! Your live website updates in ~30 seconds.",
-          "success",
-          pagesUrl ? [{ label: "View Website ↗", url: pagesUrl }] : []
-        );
-      }
+    const feedback = formatPublishSuccess({ repo, branch, pagesUrl, result });
+    showToast(feedback.toast);
+    if (!dom.appModal.hidden) {
+      showDesktopStatus(feedback.text, "success", feedback.links);
     }
   } catch (err) {
     showToast(`Publish failed: ${err.message}`);
@@ -643,16 +854,10 @@ export async function handleGitHubPublish(e) {
 
   try {
     const result = await pushToGitHubApi({ repo, branch, filePath, token, message });
-    if (result?.bootstrapped) {
-      showGhStatus(
-        `Published full website & schedule to ${repo}! Enable GitHub Pages (Deploy from branch → ${branch}) if this is a new repo.`,
-        "success"
-      );
-      showToast("Website & schedule published to GitHub");
-    } else {
-      showGhStatus("Published to GitHub! Your GitHub Pages site will update within ~30 seconds.", "success");
-      showToast("Schedule published to GitHub");
-    }
+    const pagesUrl = derivePagesUrlFromRepo(repo);
+    const feedback = formatPublishSuccess({ repo, branch, pagesUrl, result });
+    showGhStatus(feedback.text, "success");
+    showToast(feedback.toast);
   } catch (err) {
     showGhStatus(`Error: ${err.message}`, "error");
   } finally {

@@ -480,10 +480,21 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
         errors = []
         page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
 
-        repo_state = {"initialized": False, "bootstrapped": False}
+        repo_state = {
+            "initialized": False,
+            "bootstrapped": False,
+            "workflow_exists": False,
+            "pages_configured": False,
+            "schedule_exists": False,
+        }
+        call_order = []
         init_puts = []
+        blob_posts = []
         tree_payloads = []
+        workflow_puts = []
+        pages_posts = []
         schedule_puts = []
+        dispatch_posts = []
 
         def mock_empty_repo(route):
             url = route.request.url
@@ -504,12 +515,18 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
                     return
                 if path == "contents/.nojekyll" and method == "PUT":
                     repo_state["initialized"] = True
+                    call_order.append("PUT .nojekyll")
                     init_puts.append(json.loads(route.request.post_data))
                     route.fulfill(
                         status=201,
                         content_type="application/json",
                         body=json.dumps({"commit": {"sha": "head_sha_1", "tree": {"sha": "tree_sha_0"}}}),
                     )
+                    return
+                if path == "git/blobs" and method == "POST":
+                    blob_posts.append(json.loads(route.request.post_data))
+                    blob_sha = f"blob_sha_{len(blob_posts)}"
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"sha": blob_sha}))
                     return
                 if path == "git/trees" and method == "POST":
                     tree_payloads.append(json.loads(route.request.post_data))
@@ -520,14 +537,53 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
                     return
                 if path == "git/refs/heads/main" and method == "PATCH":
                     repo_state["bootstrapped"] = True
+                    call_order.append("PATCH ref")
                     route.fulfill(status=200, content_type="application/json", body=json.dumps({"object": {"sha": "commit_sha_2"}}))
                     return
+                if path == "contents/.github/workflows" and method == "GET":
+                    if repo_state["workflow_exists"]:
+                        route.fulfill(
+                            status=200,
+                            content_type="application/json",
+                            body=json.dumps([{"name": "pages.yml", "path": ".github/workflows/pages.yml"}]),
+                        )
+                    else:
+                        route.fulfill(status=404, content_type="application/json", body=json.dumps({"message": "Not Found"}))
+                    return
+                if path == "contents/.github/workflows/pages.yml" and method == "PUT":
+                    repo_state["workflow_exists"] = True
+                    call_order.append("PUT pages.yml")
+                    workflow_puts.append(json.loads(route.request.post_data))
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"commit": {"sha": "commit_wf_1"}}))
+                    return
+                if path == "pages" and method == "GET":
+                    if repo_state["pages_configured"]:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"build_type": "workflow"}))
+                    else:
+                        route.fulfill(status=404, content_type="application/json", body=json.dumps({"message": "Not Found"}))
+                    return
+                if path == "pages" and method == "POST":
+                    repo_state["pages_configured"] = True
+                    call_order.append("POST pages")
+                    pages_posts.append(json.loads(route.request.post_data))
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"build_type": "workflow"}))
+                    return
                 if path == "contents/schedule.json" and method == "GET":
-                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "sched_sha_1"}))
+                    if repo_state["schedule_exists"]:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "sched_sha_1"}))
+                    else:
+                        route.fulfill(status=404, content_type="application/json", body=json.dumps({"message": "Not Found"}))
                     return
                 if path == "contents/schedule.json" and method == "PUT":
+                    repo_state["schedule_exists"] = True
+                    call_order.append("PUT schedule.json")
                     schedule_puts.append(json.loads(route.request.post_data))
                     route.fulfill(status=200, content_type="application/json", body=json.dumps({"commit": {"sha": "commit_sha_3"}}))
+                    return
+                if path == "actions/workflows/pages.yml/dispatches" and method == "POST":
+                    call_order.append("POST dispatch")
+                    dispatch_posts.append(json.loads(route.request.post_data))
+                    route.fulfill(status=204, body="")
                     return
             if url.endswith("/desktop-config.json"):
                 route.fulfill(
@@ -549,14 +605,16 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
             page.goto(f"http://127.0.0.1:{self.port}/?desktop=1", wait_until="domcontentloaded")
             page.wait_for_selector(".grid-empty-state.is-schedule-empty")
 
-            # First publish to totally empty repo bootstraps the entire static website + schedule.json
+            # First publish to totally empty repo bootstraps the entire static website, Pages workflow, and schedule.json
             page.locator("#publishBtn").click()
             page.locator("#deskRepo").fill("carol/brand-new-schedule")
             page.locator("#deskToken").fill("github_pat_carol")
             page.locator("#desktopPublishBtn").click()
-            page.wait_for_timeout(400)
+            page.wait_for_timeout(450)
 
             self.assertEqual(len(init_puts), 1)
+            self.assertEqual(len(blob_posts), 4)
+            self.assertTrue(all(b.get("encoding") == "base64" for b in blob_posts))
             self.assertEqual(len(tree_payloads), 1)
             uploaded_paths = {entry["path"] for entry in tree_payloads[0]["tree"]}
             for required in (
@@ -569,7 +627,6 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
                 "editor.webmanifest",
                 "sw.js",
                 ".nojekyll",
-                "schedule.json",
                 "js/constants.js",
                 "js/env.js",
                 "js/events.js",
@@ -578,21 +635,185 @@ class TestWeeklyAvailabilityE2E(unittest.TestCase):
                 "js/render.js",
                 "js/schedule-model.js",
                 "js/state.js",
+                "icons/icon-180.png",
+                "icons/icon-192.png",
+                "icons/icon-512.png",
+                "icons/icon-maskable-512.png",
             ):
                 self.assertIn(required, uploaded_paths, f"Missing {required} in bootstrap tree")
 
-            # Status banner points to GitHub Pages settings for the new repo
+            # Workflow file is created and schedule.json is committed via Contents API PUT AFTER it so Actions push triggers
+            self.assertEqual(len(workflow_puts), 1)
+            self.assertEqual(len(pages_posts), 1)
+            self.assertEqual(pages_posts[0], {"build_type": "workflow"})
+            self.assertEqual(len(schedule_puts), 1)
+            self.assertEqual(len(dispatch_posts), 1)
+            self.assertEqual(dispatch_posts[0], {"ref": "main"})
+            self.assertEqual(
+                call_order,
+                ["PUT .nojekyll", "PATCH ref", "PUT pages.yml", "POST pages", "PUT schedule.json", "POST dispatch"],
+            )
+
+            # Status banner points to Actions & live website
             status_html = page.locator("#desktopStatusMsg").inner_html()
-            self.assertIn("https://github.com/carol/brand-new-schedule/settings/pages", status_html)
+            self.assertIn("https://github.com/carol/brand-new-schedule/actions", status_html)
             self.assertIn("https://carol.github.io/brand-new-schedule/", status_html)
             page.locator("#doneModalBtn").click()
 
-            # Second publish sees index.html exists and updates ONLY schedule.json
-            self.assertEqual(len(schedule_puts), 0)
+            # Second publish sees index.html and .github/workflows exist and updates ONLY schedule.json
             page.locator("#publishBtn").click()
             page.wait_for_timeout(250)
             self.assertEqual(len(tree_payloads), 1)
+            self.assertEqual(len(workflow_puts), 1)
+            self.assertEqual(len(pages_posts), 1)
+            self.assertEqual(len(schedule_puts), 2)
+            self.assertEqual(len(dispatch_posts), 1)
+            self.assertEqual(errors, [], f"Runtime errors: {errors}")
+        finally:
+            page.close()
+
+    def test_empty_repo_recovers_pages_workflow_after_enabling_workflow_permission(self):
+        page = self.browser.new_page(viewport={"width": 1200, "height": 820})
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"PAGEERROR: {err}"))
+
+        repo_state = {
+            "initialized": False,
+            "bootstrapped": False,
+            "workflow_permission": False,
+            "workflow_exists": False,
+            "schedule_exists": False,
+        }
+        workflow_puts = []
+        schedule_puts = []
+        dispatch_posts = []
+
+        def mock_repo(route):
+            url = route.request.url
+            method = route.request.method
+            if url.startswith("https://api.github.com/repos/dave/new-board/"):
+                path = url.split("https://api.github.com/repos/dave/new-board/", 1)[1].split("?")[0]
+                if path == "contents/index.html" and method == "GET":
+                    if repo_state["bootstrapped"]:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "idx_sha"}))
+                    else:
+                        route.fulfill(status=404, content_type="application/json", body=json.dumps({"message": "Not Found"}))
+                    return
+                if path == "git/ref/heads/main" and method == "GET":
+                    if not repo_state["initialized"]:
+                        route.fulfill(status=409, content_type="application/json", body=json.dumps({"message": "Git Repository is empty."}))
+                    else:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"object": {"sha": "head_sha_1"}}))
+                    return
+                if path == "contents/.nojekyll" and method == "PUT":
+                    repo_state["initialized"] = True
+                    route.fulfill(
+                        status=201,
+                        content_type="application/json",
+                        body=json.dumps({"commit": {"sha": "head_sha_1", "tree": {"sha": "tree_sha_0"}}}),
+                    )
+                    return
+                if path == "git/blobs" and method == "POST":
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"sha": "blob_sha"}))
+                    return
+                if path == "git/trees" and method == "POST":
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"sha": "tree_sha_1"}))
+                    return
+                if path == "git/commits" and method == "POST":
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"sha": "commit_sha_2"}))
+                    return
+                if path == "git/refs/heads/main" and method == "PATCH":
+                    repo_state["bootstrapped"] = True
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"object": {"sha": "commit_sha_2"}}))
+                    return
+                if path == "contents/.github/workflows" and method == "GET":
+                    if repo_state["workflow_exists"]:
+                        route.fulfill(
+                            status=200,
+                            content_type="application/json",
+                            body=json.dumps([{"name": "pages.yml"}]),
+                        )
+                    else:
+                        route.fulfill(status=404, content_type="application/json", body=json.dumps({"message": "Not Found"}))
+                    return
+                if path == "contents/.github/workflows/pages.yml" and method == "PUT":
+                    workflow_puts.append(json.loads(route.request.post_data))
+                    if not repo_state["workflow_permission"]:
+                        route.fulfill(
+                            status=403,
+                            content_type="application/json",
+                            body=json.dumps({"message": "Resource not accessible by personal access token"}),
+                        )
+                        return
+                    repo_state["workflow_exists"] = True
+                    route.fulfill(status=201, content_type="application/json", body=json.dumps({"commit": {"sha": "wf_sha"}}))
+                    return
+                if path == "pages" and method in ("GET", "POST"):
+                    route.fulfill(status=403, content_type="application/json", body=json.dumps({"message": "Forbidden"}))
+                    return
+                if path == "contents/schedule.json" and method == "GET":
+                    if repo_state["schedule_exists"]:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"sha": "sched_sha"}))
+                    else:
+                        route.fulfill(status=404, content_type="application/json", body=json.dumps({"message": "Not Found"}))
+                    return
+                if path == "contents/schedule.json" and method == "PUT":
+                    repo_state["schedule_exists"] = True
+                    schedule_puts.append(json.loads(route.request.post_data))
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"commit": {"sha": "sched_commit"}}))
+                    return
+                if path == "actions/workflows/pages.yml/dispatches" and method == "POST":
+                    dispatch_posts.append(json.loads(route.request.post_data))
+                    route.fulfill(status=403, content_type="application/json", body=json.dumps({"message": "Forbidden"}))
+                    return
+            if url.endswith("/desktop-config.json"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"defaultRepo": "", "defaultBranch": "main", "defaultPath": "schedule.json"}),
+                )
+                return
+            if "127.0.0.1" in url:
+                if url.split("?")[0].endswith("/schedule.json"):
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps(EMPTY_SCHEDULE))
+                    return
+                route.continue_()
+                return
+            route.abort()
+
+        try:
+            page.route("**/*", mock_repo)
+            page.goto(f"http://127.0.0.1:{self.port}/?desktop=1", wait_until="domcontentloaded")
+            page.wait_for_selector(".grid-empty-state.is-schedule-empty")
+
+            # First publish without Workflows: Read and write still publishes site + schedule and guides user
+            page.locator("#publishBtn").click()
+            page.locator("#deskRepo").fill("dave/new-board")
+            page.locator("#deskToken").fill("github_pat_dave")
+            page.locator("#desktopPublishBtn").click()
+            page.wait_for_timeout(450)
+
+            self.assertEqual(len(workflow_puts), 1)
+            self.assertFalse(repo_state["workflow_exists"])
             self.assertEqual(len(schedule_puts), 1)
+            self.assertEqual(len(dispatch_posts), 0)
+            status_text = page.locator("#desktopStatusMsg").inner_text()
+            self.assertIn("Workflows: Read and write", status_text)
+            self.assertIn("https://github.com/dave/new-board/settings/pages", page.locator("#desktopStatusMsg").inner_html())
+
+            # User turns on Workflows: Read and write and publishes again -> workflow is now added and schedule PUT runs after it
+            repo_state["workflow_permission"] = True
+            page.locator("#desktopPublishBtn").click()
+            page.wait_for_timeout(350)
+
+            self.assertEqual(len(workflow_puts), 2)
+            self.assertTrue(repo_state["workflow_exists"])
+            self.assertEqual(len(schedule_puts), 2)
+            self.assertEqual(len(dispatch_posts), 1)
+            status_html = page.locator("#desktopStatusMsg").inner_html()
+            self.assertIn("added the GitHub Pages workflow", status_html)
+            self.assertIn("https://github.com/dave/new-board/settings/pages", status_html)
+            self.assertIn("https://github.com/dave/new-board/actions", status_html)
             self.assertEqual(errors, [], f"Runtime errors: {errors}")
         finally:
             page.close()

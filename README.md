@@ -74,7 +74,7 @@ Touch-first Day view, 1-tap status painting, per-slot note buttons, and a native
 4. Push to `main` (or trigger `.github/workflows/pages.yml` manually). Your schedule goes live automatically — zero build tools required.
 
 > [!TIP]
-> Starting from a completely empty GitHub repository? Use the **Desktop App** below — on your very first publish, it automatically uploads the entire static website alongside `schedule.json`.
+> Starting from a completely empty GitHub repository? Use the **Desktop App** below — on your very first publish, it automatically uploads the entire static website, `.github/workflows/pages.yml` (when **Workflows: Read and write** is enabled on your token), and `schedule.json`, and triggers deployment.
 
 ---
 
@@ -107,8 +107,8 @@ A tiny (~5–10 MB) native desktop app for **Windows, macOS, and Linux** — no 
 
 1. Download the latest installer from [**Releases**](https://github.com/iZafor/weekly-availability/releases) (`.msi` / `-setup.exe` for Windows, `.dmg` for Apple Silicon & Intel macOS, `.AppImage` / `.deb` for Linux), or build your own via **Actions → Build Desktop App (Cross-Platform)**.
 2. Launch **Weekly Availability** — it opens straight into Edit Mode.
-3. First time only: click **Connect & Publish**, enter any GitHub repository (`owner/repo`, GitHub URL, or GitHub Pages URL — even a brand-new empty repo), and paste your fine-grained access key (**Contents: Read and write**).
-4. If the repo is empty, the first publish automatically bootstraps the full website + `schedule.json`. Enable **Settings → Pages → Deploy from a branch → `main`** once, then use **Publish Live** (1 click) and **Sync Live** anytime.
+3. First time only: click **Connect & Publish**, enter any GitHub repository (`owner/repo`, GitHub URL, or GitHub Pages URL — even a brand-new empty repo), and paste your fine-grained access key (**Contents: Read and write**, plus **Workflows: Read and write** for new empty repos using GitHub Actions Pages).
+4. If the repo is empty, the first publish automatically bootstraps the full website, `.github/workflows/pages.yml`, and `schedule.json`, and triggers the Pages workflow. Enable **Settings → Pages → Source → GitHub Actions** once (or **Deploy from a branch → `main`** if you didn't grant Workflows permission), then use **Publish Live** (1 click) and **Sync Live** anytime.
 
 ### 3. Local 1-Click Publish with `serve.py`
 Run the zero-dependency local server using your existing local `git` credentials (no tokens required):
